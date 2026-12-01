@@ -48,6 +48,7 @@ func main() {
 		}
 	} else {
 		state.Settings = f.Merged()
+		state.Recents = f.RecentPaths()
 		app.ThemeMode = app.NormalizeThemeMode(f.ThemeMode)
 	}
 	app.SetState(state)
@@ -106,7 +107,7 @@ func main() {
 
 	// Persist the settings (and the theme mode) when a quit starts.
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		f := app.SettingsFile{Settings: state.Settings, ThemeMode: app.ThemeMode}
+		f := app.SettingsFile{Settings: state.Settings, ThemeMode: app.ThemeMode, Recents: state.Recents}
 		if err := app.SaveSettings(f); err != nil {
 			log.Printf("gopdf: save settings: %v", err)
 		}
