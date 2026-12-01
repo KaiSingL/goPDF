@@ -271,8 +271,9 @@ func OpenPath(path string) {
 // documents (jump list). Every successful open route funnels here:
 // OpenPath and the password prompt's unlock. AddRecentDocument panics
 // on the main thread before App.Run, which the window != nil check
-// rules out.
-func addSystemRecent(path string) {
+// rules out. A var so tests can capture the call without a window or
+// a running app.
+var addSystemRecent = func(path string) {
 	if window == nil {
 		return
 	}

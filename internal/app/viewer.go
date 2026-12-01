@@ -31,7 +31,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -362,17 +361,21 @@ func recentCard(c *ui.Context, th *ui.Theme, path string) {
 	card.OnClick(func() { OpenPath(path) })
 }
 
-// openDropped opens the first dropped PDF in a new tab. Launcher tabs are
-// closed by OpenTab itself, so a drop on a New Tab page replaces it. An
-// encrypted drop stops here too: OpenTab armed the password prompt and
-// the error only says so.
+// openDropped opens the first dropped PDF, through OpenPath like every
+// other open route: it is the one entry point that records the document
+// with the system, so a dropped document shows up in the recents again
+// after a restart. Launcher tabs are closed by OpenTab itself, so a drop
+// on a New Tab page replaces it. An encrypted drop arms the password
+// prompt instead (OpenPath returns on ErrNeedsPassword) and the unlock
+// records the recent (password.go). Unlike the old inline loop, a first
+// PDF that fails to open is not skipped over: OpenPath has no result to
+// branch on, and the window-level drop handler opens every dropped file
+// anyway.
 func openDropped(s *AppState, paths []string) {
 	for _, p := range paths {
 		if strings.EqualFold(filepath.Ext(p), ".pdf") {
-			_, err := s.OpenTab(p)
-			if err == nil || errors.Is(err, pdf.ErrNeedsPassword) {
-				return
-			}
+			OpenPath(p) // s reaches OpenPath as current (SetState)
+			return
 		}
 	}
 }
