@@ -166,12 +166,19 @@ func main() {
 		// scrolltest.go): GOPDF_SCROLLTEST=<dir> runs a scripted jump
 		// sequence over a generated document and saves window captures
 		// per step, then quits. Debug-only; never set in normal use.
-		// Automated runs keep their settings in a scratch file so they
-		// never rewrite the user's window size or recents.
+		// Automated runs keep their settings in a scratch file, and
+		// mygo's user data (recent documents, window state) in the
+		// scratch directory, so they never rewrite the user's window
+		// size or recents.
 		// GOPDF_DEBUG_VIEWER=1 enables just the overlay/ring/hotkey for
 		// manual reproduction.
 		if dir := os.Getenv("GOPDF_SCROLLTEST"); dir != "" {
 			os.Setenv("GOPDF_SETTINGS", filepath.Join(dir, "probe-settings.json"))
+			// OpenPath records probe opens with mygo too; point mygo's
+			// user data at the scratch dir so the user's real
+			// recent-documents.json stays untouched (mygo caches the
+			// paths per process, nothing read before Run).
+			mygo.App.SetPath(mygo.PathUserData, dir)
 			app.DebugScrollCapture(dir)
 		} else if os.Getenv("GOPDF_DEBUG_VIEWER") != "" {
 			app.EnableViewerDebug()
