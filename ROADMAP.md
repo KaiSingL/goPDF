@@ -71,5 +71,18 @@ module; core work is testable on any platform, UI work is Windows-only.
    set after undoing to the opened state (object renumbering), ink and
    stamp geometry restores as rect+colors alone.
 
+7. **Recents survive a restart (drop route)** - `fix/drop-recents`.
+   Dropped PDFs bypassed OpenPath (the only entry point that records
+   the system recent), so a dropped document showed in the launcher for
+   the session and vanished on the next launch: recent-documents.json
+   stayed frozen while settings.json kept updating at every quit. Fix:
+   openDropped routes through OpenPath like every other open, and the
+   launcher's recents persist in settings.json at quit (SettingsFile.Recents,
+   filtered for missing files at load, merged with mygo's list at
+   startup), so the launcher stays correct even if a future route
+   forgets addSystemRecent. Probe runs (GOPDF_SCROLLTEST) point mygo's
+   user data at the scratch dir so their opens never reach the user's
+   real recent-documents.json.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 auto-updater, installer polish across more locales.
