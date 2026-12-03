@@ -156,6 +156,41 @@ func TestSetThemeMode(t *testing.T) {
 	}
 }
 
+// TestRecentsRoundTrip: the launcher's recents survive a save and load
+// with their order intact (newest first), so a quit and a relaunch show
+// the same list the session ended with.
+func TestRecentsRoundTrip(t *testing.T) {
+	pointSettingsAt(t, t.TempDir())
+
+	paths := []string{`C:a.pdf`, `C:.pdf`}
+	if err := SaveSettings(SettingsFile{Recents: paths, ThemeMode: "dark"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := LoadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Recents) != 2 || f.Recents[0] != `C:a.pdf` || f.Recents[1] != `C:.pdf` {
+		t.Fatalf("recents after round trip: %q", f.Recents)
+	}
+}
+
+// TestRecentPathsFiltersMissing: entries whose file is gone are dropped
+// at load, the same filter mygo applies to its own list, so a deleted
+// document does not linger in the launcher.
+func TestRecentPathsFiltersMissing(t *testing.T) {
+	dir := t.TempDir()
+	keep := filepath.Join(dir, "keep.pdf")
+	if err := os.WriteFile(keep, minimalPDF([]string{"page-1"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := SettingsFile{Recents: []string{filepath.Join(dir, "gone.pdf"), keep}}
+	got := f.RecentPaths()
+	if len(got) != 1 || got[0] != keep {
+		t.Fatalf("RecentPaths %q, want just %q", got, keep)
+	}
+}
+
 // TestSaveCreatesDir checks SaveSettings against a missing directory.
 func TestSaveCreatesDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "deeper")

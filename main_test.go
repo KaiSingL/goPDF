@@ -37,6 +37,7 @@ func TestSettingsMerge(t *testing.T) {
 			StartWithSidebar: false,
 		},
 		ThemeMode: "dark",
+		Recents:   []string{filepath.Join(dir, "dropped.pdf")},
 	}
 	if err := app.SaveSettings(saved); err != nil {
 		t.Fatal(err)
@@ -55,6 +56,10 @@ func TestSettingsMerge(t *testing.T) {
 	}
 	if app.NormalizeThemeMode(f.ThemeMode) != "dark" {
 		t.Errorf("theme mode %q", f.ThemeMode)
+	}
+	// The launcher's recents ride along with the settings file.
+	if len(f.Recents) != 1 || f.Recents[0] != filepath.Join(dir, "dropped.pdf") {
+		t.Errorf("recents after round trip: %q", f.Recents)
 	}
 }
 

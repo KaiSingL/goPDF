@@ -18,10 +18,16 @@ import (
 
 // SettingsFile is the JSON document written to settings.json. Settings is
 // the app state's preference struct (state.go); ThemeMode is the manual
-// appearance override of theme.go ("", "auto", "dark" or "light").
+// appearance override of theme.go ("", "auto", "dark" or "light");
+// Recents is the launcher's recent documents, newest first, as
+// state.Recents held them at the last quit. Recents ride along so the
+// launcher survives an open route that fails to record the system
+// recent (addSystemRecent); mygo's recent-documents.json stays the
+// source behind the macOS Open Recent role and the jump list.
 type SettingsFile struct {
 	Settings  Settings
 	ThemeMode string `json:",omitempty"`
+	Recents   []string `json:",omitempty"`
 }
 
 // settingsFileName is the file name under the user data directory.
@@ -147,6 +153,20 @@ func NormalizeThemeMode(mode string) string {
 	default:
 		return "auto"
 	}
+}
+
+// RecentPaths returns the file's recent documents with entries whose
+// file no longer exists dropped, order preserved. mygo filters its own
+// list the same way when it reads recent-documents.json, so a deleted
+// document does not linger in the launcher across restarts.
+func (f SettingsFile) RecentPaths() []string {
+	out := make([]string, 0, len(f.Recents))
+	for _, p := range f.Recents {
+		if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // SeedRecents copies paths (newest first, as RecentDocuments returns them)
