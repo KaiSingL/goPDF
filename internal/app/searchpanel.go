@@ -100,7 +100,7 @@ func searchField(c *ui.Context, s *AppState, t *Tab) {
 	box.Children(func() {
 		mag := ui.Icon(c, chromeIcons.search).FontSize(13)
 		mag.TextColor(th.TextMuted)
-		e := ui.TextInputBase(c, q).Grow(1).MinWidth(th.Space(15)).Placeholder("Search")
+		e := ui.TextInputBase(c, q).Grow(1).MinWidth(th.Space(15)).Placeholder("Search").Label("Search document")
 		in = e
 		if *q != "" { // clear button, as SearchField's
 			clear := ui.ButtonBase(c).
