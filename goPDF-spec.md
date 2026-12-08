@@ -57,7 +57,7 @@ No re-render on zoom drag - scale cached image with FitWidth(), re-render deboun
 - Left sidebar 280px collapsible: Toggle between Thumbnails / Outline
   - Thumbnails: virtualized list, lazy render at 72 DPI, highlight current
   - Outline: tree from MuPDF outline (doc.Outline()), click to jump
-- Center: scrollable page view, dark mode paper with shadow, max width 900px, centered
+- Center: scrollable page view, dark mode paper with shadow, pages fill the pane in the fit modes, centered
 - Bottom status: Page X of Y, Fit Width / Fit Page, Zoom, Dark Mode toggle, Autosaved indicator
 
 **Dark mode:**
@@ -73,7 +73,7 @@ No re-render on zoom drag - scale cached image with FitWidth(), re-render deboun
 **MVP v1.0:**
 - File open: dialog, drag-drop, file association double-click, recent docs jump list, single instance reuses window
 - Tabs, close, reopen closed tab
-- Rendering: fit width, fit page, custom zoom 25%-400%, rotate 0/90/180/270
+- Rendering: fit width, fit page, custom zoom 25%-400%, rotate 0/90/180/270 (documents open at custom 100%)
 - Navigation: thumbnails, outline, page number input, back/forward history
 - Search: in-document search with highlights (use doc.Text() + search), highlight all, next/prev
 - Copy text selection (MuPDF text selection rectangles)
