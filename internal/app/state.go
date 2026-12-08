@@ -578,11 +578,9 @@ func (t *Tab) SetZoomMode(m ZoomMode) { t.ZoomMode = m }
 func (t *Tab) ZoomIn()  { t.SetZoom(t.Zoom * ZoomStep) }
 func (t *Tab) ZoomOut() { t.SetZoom(t.Zoom / ZoomStep) }
 
-// ZoomPercent returns the zoom for display, e.g. "125%".
-// ZoomPercent is the zoom the current page is actually shown at: in the
-// fit modes on a wide window the reading-column cap (pageDipScale)
-// shrinks the page below the uncapped fit zoom, and the number on screen
-// is the number the user sees.
+// ZoomPercent returns the zoom for display, e.g. "125%": the scale the
+// current page is actually DRAWN at (pageDipScale, the one pt→DIP
+// mapping), which in the fit modes is the factor FitZoom resolved.
 func (t *Tab) ZoomPercent() string {
 	z := t.Zoom
 	if t.Doc != nil {

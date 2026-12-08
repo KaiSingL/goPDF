@@ -52,24 +52,26 @@ func TestSearchHitsCarryExactRects(t *testing.T) {
 		len(tab.Search.Hits), page, len(hitRects(tab, page, 1.0)))
 }
 
-// TestHighlightScaleMatchesDrawnPage: in a fit mode on a wide window the
-// drawn page box is capped at maxPageW, but the fit zoom — and t.Zoom —
-// stays uncapped. hitRects must map with the CAPPED scale: with the raw
-// dipPerPt*z every highlight paints oversized and drifts off its text the
-// further it sits from the page's top-left (the "highlights misaligned on
-// wide windows" bug).
+// TestHighlightScaleMatchesDrawnPage: fit width on a wide window draws
+// the page at exactly the viewport width, and hitRects must map with that
+// same scale — with any other scale every highlight paints oversized and
+// drifts off its text the further it sits from the page's top-left (the
+// "highlights misaligned on wide windows" bug).
 func TestHighlightScaleMatchesDrawnPage(t *testing.T) {
 	s := reproState(t, 3)
 	tt := ui.NewTester(s.View, 1400, 900)
 	tab := s.Active()
 	t.Cleanup(func() { s.CloseTab(tab.ID) })
 
-	// The uncapped fit zoom for a wide viewport, as the viewer computes
-	// it; the drawn box must come out capped for this test to mean much.
-	z := tab.FitZoom(1300, 800)
+	// The fit zoom for a wide viewport, as the viewer computes it; the
+	// drawn box must come out at the viewport width (the old reading-
+	// column cap would have frozen it at 900 DIPs).
+	const viewW = 1300 // wider than the old 900-DIP cap
+	tab.SetZoomMode(ZoomFitWidth)
+	z := tab.FitZoom(viewW, 800)
 	boxW, boxH := pageDipSize(tab, 0, z)
-	if boxW > maxPageW+0.5 {
-		t.Fatalf("precondition: box width %.0f not capped at %.0f", boxW, maxPageW)
+	if abs64(float64(boxW)-viewW) > 0.5 {
+		t.Fatalf("precondition: fit-width box %.1f, want the %.0f viewport width", boxW, float64(viewW))
 	}
 	pw, ph := tab.PageSizePt(0)
 	kEff := float64(boxW) / pw // the exact pt→DIP scale of the drawn box
