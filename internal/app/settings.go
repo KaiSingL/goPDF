@@ -26,7 +26,7 @@ import (
 // source behind the macOS Open Recent role and the jump list.
 type SettingsFile struct {
 	Settings  Settings
-	ThemeMode string `json:",omitempty"`
+	ThemeMode string   `json:",omitempty"`
 	Recents   []string `json:",omitempty"`
 }
 
@@ -132,8 +132,14 @@ func SaveSettings(f SettingsFile) error {
 // defaults of NewAppState, which the caller starts from.
 func (f SettingsFile) Merged() Settings {
 	s := f.Settings
-	if s.DefaultZoomMode != ZoomFitWidth && s.DefaultZoomMode != ZoomFitPage && s.DefaultZoomMode != ZoomCustom {
-		s.DefaultZoomMode = ZoomFitWidth
+	// ZoomFitWidth is ZoomMode's zero value, so a file that never stored
+	// a mode (and one with a garbage value) reads as unset here and takes
+	// the app default, Custom 100%. A session that wants a fit mode picks
+	// it on the toolbar; nothing persists that choice today.
+	switch s.DefaultZoomMode {
+	case ZoomFitPage, ZoomCustom:
+	default:
+		s.DefaultZoomMode = ZoomCustom
 	}
 	if s.DefaultZoom <= 0 {
 		s.DefaultZoom = 1.0

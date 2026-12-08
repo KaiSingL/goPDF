@@ -84,5 +84,17 @@ module; core work is testable on any platform, UI work is Windows-only.
    user data at the scratch dir so their opens never reach the user's
    real recent-documents.json.
 
+8. **Fit modes fill the pane; documents open at custom 100%** - `fix/zoom-fit`.
+   Fit Width and Fit Page drew every page at a fixed 900-DIP reading
+   column on panes wider than that (the spec's old "max width 900px"),
+   so Fit Width left growing margins instead of fitting. The cap is
+   gone: pageDipScale is now a pure dipPerPt*z scale, one source of
+   truth for the page box, highlights, selections, annotations and the
+   zoom percent alike. spec §4's 900px line is amended to match.
+   Documents now open in Custom zoom at 100% (the old default look,
+   honestly labeled) instead of pretending to fit; Fit Width and Fit
+   Page remain on the toolbar. Settings without a zoom mode fall back
+   to Custom like the new default.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 auto-updater, installer polish across more locales.

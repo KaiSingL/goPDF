@@ -19,7 +19,7 @@ func TestSettingsMerge(t *testing.T) {
 	t.Cleanup(func() { app.SettingsPath = old })
 
 	state := app.NewAppState() // defaults
-	if state.Settings.DefaultZoomMode != app.ZoomFitWidth || !state.Settings.StartWithSidebar {
+	if state.Settings.DefaultZoomMode != app.ZoomCustom || !state.Settings.StartWithSidebar {
 		t.Fatalf("defaults: %+v", state.Settings)
 	}
 

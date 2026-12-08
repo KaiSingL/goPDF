@@ -81,8 +81,9 @@ func TestPaletteFlow(t *testing.T) {
 	}
 }
 
-// TestCustomZoomUncapped: an explicit zoom must scale past the 900-DIP
-// reading-column cap, which stays for the fit modes only.
+// TestCustomZoomUncapped: an explicit zoom scales freely, and the fit
+// modes now do too: the old 900-DIP reading-column cap is gone, so a
+// page never ends up narrower than the pane that asked to fit it.
 func TestCustomZoomUncapped(t *testing.T) {
 	s := reproState(t, 3)
 	tab := s.Active()
@@ -95,14 +96,12 @@ func TestCustomZoomUncapped(t *testing.T) {
 		t.Fatalf("custom zoom 200%%: page %.0fx%.0f DIPs, want ~1632x2112 (uncapped)", w, h)
 	}
 
-	// Fit modes keep the spec's 900-DIP reading column.
+	// Fit modes apply the same pure scale: no cap shrinks the drawn page
+	// below the fit zoom (the old fixed the width at 900 DIPs).
 	tab.SetZoomMode(ZoomFitWidth)
 	w, h = pageDipSize(tab, 0, 2.0)
-	if w > 900 {
-		t.Fatalf("fit-mode width %.0f exceeds the 900 cap", w)
-	}
-	if h > 1200 { // height scales by the same ratio: 2112*900/1632 ≈ 1165
-		t.Fatalf("fit-mode height %.0f not scaled with the cap", h)
+	if w < 1600 || h < 2000 {
+		t.Fatalf("fit-mode zoom 200%%: page %.0fx%.0f DIPs, want ~1632x2112", w, h)
 	}
 }
 
