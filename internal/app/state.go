@@ -239,7 +239,9 @@ func NewAppState() *AppState {
 		ActiveTab:   -1,
 		ShowSidebar: true,
 		Settings: Settings{
-			DefaultZoomMode:   ZoomFitWidth,
+			// Documents open at actual size (spec §4); Fit Width and
+			// Fit Page stay one toolbar click away.
+			DefaultZoomMode:   ZoomCustom,
 			DefaultZoom:       1.0,
 			StartWithSidebar:  true,
 			FollowSystemTheme: true,

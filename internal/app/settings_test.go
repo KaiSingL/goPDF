@@ -62,7 +62,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 // to the NewAppState defaults.
 func TestMergedFallbacks(t *testing.T) {
 	m := SettingsFile{}.Merged()
-	if m.DefaultZoomMode != ZoomFitWidth || m.DefaultZoom != 1.0 ||
+	if m.DefaultZoomMode != ZoomCustom || m.DefaultZoom != 1.0 ||
 		m.DefaultSidebarTab != SidebarThumbnails {
 		t.Errorf("zero settings merged to %+v, want the defaults", m)
 	}
@@ -71,7 +71,7 @@ func TestMergedFallbacks(t *testing.T) {
 		DefaultZoom:       99,
 		DefaultSidebarTab: SidebarTab(7),
 	}}.Merged()
-	if m.DefaultZoomMode != ZoomFitWidth || m.DefaultZoom != MaxZoom ||
+	if m.DefaultZoomMode != ZoomCustom || m.DefaultZoom != MaxZoom ||
 		m.DefaultSidebarTab != SidebarThumbnails {
 		t.Errorf("out-of-range settings merged to %+v", m)
 	}
