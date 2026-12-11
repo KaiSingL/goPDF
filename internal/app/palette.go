@@ -217,6 +217,8 @@ func rebuildPalette(s *AppState) {
 			t.SetZoom(1)
 		}
 	})
+	cmd("Check for Updates", CheckForUpdates)
+	cmd("About GoPDF", ShowAbout)
 	cmd("Rotate Clockwise", func() {
 		if t := s.Active(); t != nil {
 			t.RotateBy()
