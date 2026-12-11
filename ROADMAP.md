@@ -96,5 +96,22 @@ module; core work is testable on any platform, UI work is Windows-only.
    Page remain on the toolbar. Settings without a zoom mode fall back
    to Custom like the new default.
 
+9. **In-app updates from GitHub releases** - `feat/in-app-updates`.
+   Help menu Check for Updates (and the palette): mygo.Updater
+   compares the running version with the newest published release
+   (mygo.json updates.github, tagPrefix v), the dialog offers the
+   version with its notes, and a click downloads the Ed25519-signed
+   archive, swaps the files in place and relaunches (a dismissal
+   mid-download installs anyway and reports through the status bar
+   instead of restarting out of nowhere). The signing keypair comes
+   from mygo keygen: the public key lives in mygo.json, the private
+   key is the MYGO_UPDATER_PRIVATE_KEY Actions secret that release
+   builds sign with; release.yml attaches the manifest, archive and
+   SHA256SUMS to the draft release, and its artifact names follow
+   mygo 0.11's installer naming. Version bumped to 0.2.0: the first
+   updater-bearing release is installed once by hand, then updates
+   arrive in-app. Dismissed-while-checking niceties (an automatic
+   startup check behind a settings toggle) stay deferred.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
-auto-updater, installer polish across more locales.
+installer polish across more locales.

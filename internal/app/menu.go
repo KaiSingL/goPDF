@@ -128,6 +128,12 @@ func BuildMenu(s *AppState) *mygo.Menu {
 			{Label: "Forward", Accelerator: "Alt+Right",
 				Click: withActive(func(t *Tab) { t.Forward() })},
 		}},
+
+		// The Help menu: the in-app updater's check and About.
+		{Label: "Help", Submenu: []*mygo.MenuItem{
+			{Label: "Check for Updates…", Click: run(CheckForUpdates)},
+			{Label: "About GoPDF", Click: run(ShowAbout)},
+		}},
 		// Minimize/Zoom and the open-windows list (macOS).
 		{Role: mygo.RoleWindowMenu},
 	})

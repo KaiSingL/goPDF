@@ -1,13 +1,20 @@
 {
   "name": "GoPDF",
   "identifier": "io.github.kaisingl.gopdf",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "out": "build",
   "fileAssociations": [
     {
-      "ext": ["pdf"],
+      "ext": [
+        "pdf"
+      ],
       "name": "PDF Document",
       "role": "Viewer"
     }
-  ]
+  ],
+  "updates": {
+    "publicKey": "5lNV3W201E+KTXF2Cm7xAu3NfUFFylhByJv3GH9DSPg=",
+    "github": "KaiSingL/goPDF",
+    "tagPrefix": "v"
+  }
 }

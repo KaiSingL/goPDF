@@ -71,6 +71,7 @@ func inlineTitleBar(c *ui.Context, s *AppState) {
 			titleFileMenu(c, s)
 			titleViewMenu(c, s)
 			titleGoMenu(c, s)
+			titleHelpMenu(c, s)
 		})
 }
 
@@ -180,6 +181,15 @@ func titleViewMenu(c *ui.Context, s *AppState) {
 			themeItem("Dark", "dark")
 			themeItem("Light", "light")
 		})
+	})
+}
+
+// titleHelpMenu is the Help menu: the in-app updater's check and the
+// About dialog with the running version. Both work with no document.
+func titleHelpMenu(c *ui.Context, s *AppState) {
+	titleMenuButton(c, "Help", func(m *ui.Menu) {
+		menuItem(m, "Check for Updates…", CheckForUpdates)
+		menuItem(m, "About GoPDF", ShowAbout)
 	})
 }
 
