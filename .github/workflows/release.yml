@@ -41,6 +41,11 @@ jobs:
           "version=$tag" | Add-Content $env:GITHUB_ENV
 
       - name: Package
+        env:
+          # Signs the update archive and manifest (mygo.json's updates
+          # config). Without the secret the update files are skipped and
+          # the verify step below fails the release.
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build
 
       - name: Verify artifacts exist
@@ -48,7 +53,11 @@ jobs:
         run: |
           $wanted = @(
             'build/windows-amd64/GoPDF.exe',
-            "build/windows-amd64/GoPDF Setup $($env:version) amd64.exe"
+            "build/windows-amd64/gopdf-setup-$($env:version)-amd64.exe",
+            'build/windows-amd64/update-windows-amd64.json',
+            "build/windows-amd64/gopdf-$($env:version)-windows-amd64.tar.gz",
+            'build/windows-amd64/install.ps1',
+            'build/SHA256SUMS'
           )
           foreach ($f in $wanted) {
             if (-not (Test-Path $f)) {
@@ -70,5 +79,9 @@ jobs:
           }
           gh release upload "$env:GITHUB_REF_NAME" `
             'build/windows-amd64/GoPDF.exe' `
-            "build/windows-amd64/GoPDF Setup $($env:version) amd64.exe"
+            "build/windows-amd64/gopdf-setup-$($env:version)-amd64.exe" `
+            'build/windows-amd64/update-windows-amd64.json' `
+            "build/windows-amd64/gopdf-$($env:version)-windows-amd64.tar.gz" `
+            'build/windows-amd64/install.ps1' `
+            'build/SHA256SUMS'
           Write-Host "Draft release ready: publish it from the Releases page."
