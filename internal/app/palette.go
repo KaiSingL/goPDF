@@ -212,7 +212,7 @@ func rebuildPalette(s *AppState) {
 			t.ZoomOut()
 		}
 	})
-	cmd("Reset Zoom", func() {
+	cmd("Actual Size (100%)", func() {
 		if t := s.Active(); t != nil {
 			t.SetZoom(1)
 		}

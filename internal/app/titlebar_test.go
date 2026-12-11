@@ -126,7 +126,7 @@ func TestTitleBarViewMenu(t *testing.T) {
 	if err := tt.Click("View"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Zoom In", "Zoom Out", "Reset Zoom", "Fit Width",
+	for _, want := range []string{"Zoom In", "Zoom Out", "Actual Size (100%)", "Fit Width",
 		"Fit Page", "Rotate Clockwise", "Toggle Sidebar", "Theme"} {
 		if !slices.Contains(tt.Menu(), want) {
 			t.Errorf("View menu missing %q; items %q", want, tt.Menu())

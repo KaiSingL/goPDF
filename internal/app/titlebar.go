@@ -162,7 +162,7 @@ func titleViewMenu(c *ui.Context, s *AppState) {
 	titleMenuButton(c, "View", func(m *ui.Menu) {
 		menuItem(m, "Zoom In", zoomIn(s))
 		menuItem(m, "Zoom Out", zoomOut(s))
-		menuItem(m, "Reset Zoom", zoomReset(s))
+		menuItem(m, "Actual Size (100%)", zoomReset(s))
 		m.Separator()
 		menuItem(m, "Fit Width", withActiveTab(s, func(t *Tab) { t.SetZoomMode(ZoomFitWidth) }))
 		menuItem(m, "Fit Page", withActiveTab(s, func(t *Tab) { t.SetZoomMode(ZoomFitPage) }))

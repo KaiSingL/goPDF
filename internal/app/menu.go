@@ -95,7 +95,7 @@ func BuildMenu(s *AppState) *mygo.Menu {
 				Click: run(zoomIn(s))},
 			{Label: "Zoom Out", Accelerator: "CmdOrCtrl+-",
 				Click: run(zoomOut(s))},
-			{Label: "Reset Zoom", Accelerator: "CmdOrCtrl+0",
+			{Label: "Actual Size", Accelerator: "CmdOrCtrl+0",
 				Click: run(zoomReset(s))},
 			mygo.Separator(),
 			{Label: "Fit Width",

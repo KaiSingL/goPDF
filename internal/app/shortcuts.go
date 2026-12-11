@@ -203,6 +203,9 @@ func zoomOut(s *AppState) func() {
 	}
 }
 
+// zoomReset restores actual size: custom zoom at 100%, the one-click
+// way back from any fit mode or zoom level (stepping with ZoomIn/Out
+// never lands exactly on 1.0).
 func zoomReset(s *AppState) func() {
 	return func() {
 		if t := s.Active(); t != nil {
