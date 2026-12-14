@@ -87,7 +87,8 @@ still run the rest of the suite.
   or commit messages.
 - Pushing is the user's task (gh unauthed on the dev machine).
 - Releases: bump mygo.json, merge to master, tag `v<version>` and push
-  the tag; CI packages and opens a DRAFT release (ROADMAP's working
-  rules). Publishing the draft is the user's click.
+  the tag; CI builds, signs and publishes the release (ROADMAP's
+  working rules). The tag push is the release: the workflow publishes
+  only after every artifact is verified and uploaded.
 - Deferred (documented in ROADMAP.md): ink annotations, smart dark-mode page
   inversion, auto-updater.
