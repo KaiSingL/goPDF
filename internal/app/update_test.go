@@ -110,11 +110,47 @@ func TestUpdateInstallFailure(t *testing.T) {
 	if err := tt.Click("Download & Install"); err != nil {
 		t.Fatal(err)
 	}
-	if !pumpFrames(tt, func() bool { return tt.HasText("The update failed.") }, 5*time.Second) {
+	if !pumpFrames(tt, func() bool { return tt.HasText("Installing the update failed.") }, 5*time.Second) {
 		t.Fatalf("failure never showed: texts %q", tt.Texts())
 	}
 	if !tt.HasText("disk full") {
 		t.Errorf("failure detail missing: texts %q", tt.Texts())
+	}
+}
+
+// TestUpdateCheckFailureFriendly: a 404 from the feed reads as a
+// headline the user can act on, with the raw error as the muted detail,
+// and Try Again reruns the check in the same dialog.
+func TestUpdateCheckFailureFriendly(t *testing.T) {
+	s := NewAppState()
+	SetState(s)
+	t.Cleanup(func() { current = nil })
+	tt := ui.NewTester(s.View, 800, 600)
+	checks := 0
+	updateSeams(t,
+		func() (*mygo.Update, error) {
+			checks++
+			return nil, errors.New("mygo: checking for updates: GET https://github.com/KaiSingL/goPDF/releases/download/v0.2.2/update-windows-amd64.json: 404 Not Found")
+		},
+		nil)
+
+	showUpdateDialog(t, tt, "No update is published for this channel yet.")
+	if !tt.HasText("404 Not Found") {
+		t.Errorf("raw detail missing: texts %q", tt.Texts())
+	}
+	if checks != 1 {
+		t.Fatalf("checks %d after the first dialog", checks)
+	}
+	if err := tt.Click("Try Again"); err != nil {
+		t.Fatal(err)
+	}
+	// The re-check fails again (the fake is deterministic): the dialog
+	// must stay open on the same headline, with the check having run.
+	if !pumpFrames(tt, func() bool { return checks >= 2 && upd.view().phase == updFailed }, 5*time.Second) {
+		t.Fatalf("Try Again never re-ran the check: checks %d, phase %v", checks, upd.view().phase)
+	}
+	if !updateOpen {
+		t.Error("Try Again closed the dialog")
 	}
 }
 
