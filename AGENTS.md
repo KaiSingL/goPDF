@@ -87,8 +87,8 @@ still run the rest of the suite.
   or commit messages.
 - Pushing is the user's task (gh unauthed on the dev machine).
 - Releases: bump mygo.json, merge to master, tag `v<version>` and push
-  the tag; CI builds, signs and publishes the release (ROADMAP's
-  working rules). The tag push is the release: the workflow publishes
-  only after every artifact is verified and uploaded.
+  the tag. The tag push is the release: CI builds, signs and publishes
+  once every artifact is verified (ROADMAP's working rules); installed
+  apps pick it up through Help > Check for Updates. No bump, no update.
 - Deferred (documented in ROADMAP.md): ink annotations, smart dark-mode page
-  inversion, auto-updater.
+  inversion, installer polish across more locales.
