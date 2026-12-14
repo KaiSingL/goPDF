@@ -156,7 +156,8 @@ func tabButton(c *ui.Context, s *AppState, t *Tab) {
 		title := ui.Text(c, tabLabel(t)).SingleLine().Ellipsis("…").MaxWidth(titleMaxWide).FontSize(12)
 		switch {
 		case active:
-			title.TextColor(th.Accent)
+			// Readable on the tinted fill in both themes (accentTintText).
+			title.TextColor(accentTintText(th))
 		default:
 			title.TextColor(th.TextMuted)
 		}

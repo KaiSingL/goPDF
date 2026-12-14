@@ -233,7 +233,7 @@ func searchHitRow(c *ui.Context, t *Tab, i int) {
 	row.Children(func() {
 		page := ui.Textf(c, "Page %d", hit.Page+1)
 		if current {
-			page.TextColor(th.Accent)
+			page.TextColor(accentTintText(th))
 		} else {
 			page.TextColor(th.TextMuted)
 		}
@@ -256,7 +256,7 @@ func snippetText(c *ui.Context, th *ui.Theme, sn snip) ui.Element {
 		spans = append(spans, ui.Span{Text: sn.before})
 	}
 	if sn.match != "" {
-		spans = append(spans, ui.Span{Text: sn.match, Color: th.Accent, Weight: 700})
+		spans = append(spans, ui.Span{Text: sn.match, Color: accentTintText(th), Weight: 700})
 	}
 	if sn.after != "" {
 		spans = append(spans, ui.Span{Text: sn.after})

@@ -112,7 +112,7 @@ func sidebarSwitch(c *ui.Context, s *AppState) {
 		for i, label := range [...]string{"Thumbnails", "Outline"} {
 			seg := ui.Button(c, label).Grow(1)
 			if int(s.SidebarTab) == i {
-				seg.Background(accentTint(th)).TextColor(th.Accent)
+				seg.Background(accentTint(th)).TextColor(accentTintText(th))
 			}
 			seg.OnClick(func() { s.SetSidebarTab(SidebarTab(i)) })
 		}
@@ -426,7 +426,7 @@ func walkOutline(c *ui.Context, t *Tab, nodes []pdf.OutlineNode, path, current s
 		})
 		switch {
 		case p == current: // where the reader is: accent, tinted row
-			it.TextColor(th.Accent).Background(accentTintSoft(th))
+			it.TextColor(accentTintText(th)).Background(accentTintSoft(th))
 		case n.Page < 0: // no target: grayed, not navigable
 			it.TextColor(th.TextMuted)
 			continue

@@ -69,3 +69,25 @@ func TestCurrentOutlinePath(t *testing.T) {
 		}
 	}
 }
+
+// TestAccentTintTextReadable: the text on the accent-tinted chrome
+// surfaces (active tab, sidebar switch, outline's current row, current
+// search hit) meets WCAG AA against both tint strengths in both themes,
+// and the light theme keeps the raw accent wherever it already reads.
+func TestAccentTintTextReadable(t *testing.T) {
+	for name, th := range map[string]*ui.Theme{"dark": ui.DarkTheme(), "light": ui.LightTheme()} {
+		fill := accentTint(th).Over(th.Surface)
+		soft := accentTintSoft(th).Over(th.Surface)
+		got := accentTintText(th)
+		if r := textOn(got, fill); r < minTextContrast {
+			t.Errorf("%s: on the tint contrast %.2f, want at least %.1f (color %v)", name, r, minTextContrast, got)
+		}
+		if r := textOn(got, soft); r < minTextContrast {
+			t.Errorf("%s: on the soft tint contrast %.2f, want at least %.1f (color %v)", name, r, minTextContrast, got)
+		}
+		if !th.Dark && got != th.Accent &&
+			textOn(th.Accent, fill) >= minTextContrast && textOn(th.Accent, soft) >= minTextContrast {
+			t.Errorf("%s: darkened the accent although it already reads on both tints", name)
+		}
+	}
+}

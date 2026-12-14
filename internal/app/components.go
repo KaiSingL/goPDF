@@ -24,6 +24,7 @@
 package app
 
 import (
+	"math"
 	"strings"
 	"sync"
 
@@ -50,6 +51,62 @@ func accentTintSoft(th *ui.Theme) ui.Color {
 		return th.Accent.Alpha(0.32)
 	}
 	return th.Accent.Alpha(0.10)
+}
+
+// minTextContrast is the WCAG AA ratio for the small text on the tinted
+// chrome surfaces (12 DIP tab titles and the like).
+const minTextContrast = 4.5
+
+// relativeLuminance is a color's WCAG 2.x relative luminance: the
+// sRGB channels linearized and weighted as the eye sees them.
+func relativeLuminance(c ui.Color) float64 {
+	ch := func(v uint8) float64 {
+		s := float64(v) / 255
+		if s <= 0.03928 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
+}
+
+// textOn reports the WCAG contrast ratio of text against an opaque fill.
+func textOn(text, fill ui.Color) float64 {
+	lt, lf := relativeLuminance(text), relativeLuminance(fill)
+	hi, lo := max(lt, lf), min(lt, lf)
+	return (hi + 0.05) / (lo + 0.05)
+}
+
+// accentTintText is the text (and icons) drawn on accent-tinted chrome
+// surfaces (active tab, the active Thumbnails/Outline segment, the
+// outline's current row, the current search hit). The raw accent does
+// not always read on the tint it sits on: in dark mode it shares the
+// fill's hue and luminance (there it is the theme's plain text on the
+// tint, the fill alone marking the selection), in light mode a lighter
+// system accent falls short of AA on the pale tint, so the accent walks
+// toward the theme's text color just far enough to meet AA, keeping the
+// accent hue wherever it already reads.
+func accentTintText(th *ui.Theme) ui.Color {
+	if th.Dark {
+		return th.Text
+	}
+	// Both tint strengths: the spans of a search snippet also sit on
+	// plain background (non-current hits), and the stronger tint is the
+	// harder case in light mode, so passing both covers plain too.
+	readable := func(c ui.Color) bool {
+		return textOn(c, accentTint(th).Over(th.Surface)) >= minTextContrast &&
+			textOn(c, accentTintSoft(th).Over(th.Surface)) >= minTextContrast
+	}
+	if readable(th.Accent) {
+		return th.Accent
+	}
+	for t := float32(0.1); t < 1; t += 0.1 {
+		c := th.Accent.Mix(th.Text, t)
+		if readable(c) {
+			return c
+		}
+	}
+	return th.Text
 }
 
 // SetWindow installs the main window; main.go calls it right after creating
