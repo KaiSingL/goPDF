@@ -24,10 +24,13 @@ module; core work is testable on any platform, UI work is Windows-only.
 - `internal/pdf` stays free of mygo imports, pure Go + go-fitz, and
   honors the one-`*fitz.Document`-per-goroutine rule.
 - Releases are tags on master (`v*`), no release branch: the tag is
-  the release point. GitHub Actions builds the tagged commit and opens
-  a DRAFT release with GoPDF.exe and the Setup installer (the publish
-  click is manual); the tag must equal mygo.json's version or the
-  release build fails. ci.yml runs the gates on every push and PR on a
+  the release point, and the tag push is the release. GitHub Actions
+  builds the tagged commit and publishes the release with GoPDF.exe,
+  the Setup installer and the update artifacts; the release stays a
+  draft while the workflow runs and publishes only after every
+  artifact is verified and uploaded, so a failed run cannot ship a
+  half-attached release. The tag must equal mygo.json's version or
+  the release build fails. ci.yml runs the gates on every push and PR on a
   Windows runner: the main module's build/vet/tests (internal/app and
   internal/print included, the Windows-only surfaces the macOS dev
   machine cannot compile) and the vendored fork's build/vet/test

@@ -1,9 +1,11 @@
-# Release: a tag push on master (v*) packages the app and opens a DRAFT
-# GitHub release with the exe and the Setup installer. Drafts, because a
-# bad artifact should not ship before a human has looked at it: the
-# publish click is the release. There is no release branch (ROADMAP's
-# working rules): the tag is the release point, and it must equal
-# mygo.json's version, which names the Setup exe, or the build fails.
+# Release: a tag push on master (v*) packages the app and publishes the
+# GitHub release with the exe, the Setup installer and the update
+# artifacts. The release stays a draft while the workflow runs, so a
+# failed run cannot ship a half-attached release: the workflow flips it
+# to published only after every artifact is built, verified and
+# uploaded. There is no release branch (ROADMAP's working rules): the
+# tag is the release point, and it must equal mygo.json's version,
+# which names the Setup exe, or the build fails.
 name: Release
 
 on:
@@ -84,4 +86,14 @@ jobs:
             "build/windows-amd64/gopdf-$($env:version)-windows-amd64.tar.gz" `
             'build/windows-amd64/install.ps1' `
             'build/SHA256SUMS'
-          Write-Host "Draft release ready: publish it from the Releases page."
+          Write-Host "Draft release ready."
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Publish only after every artifact is built, verified and
+          # uploaded: a failed run leaves the release a draft for
+          # inspection instead of shipping it half-attached.
+          gh release edit "$env:GITHUB_REF_NAME" --draft=false
+          Write-Host "Release $($env:GITHUB_REF_NAME) is live."

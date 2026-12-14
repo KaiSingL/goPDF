@@ -50,6 +50,48 @@ const (
 	updFailed                         // the check or install errored
 )
 
+// failKind says whether a failure happened while checking for updates
+// or installing one: the headline names the phase.
+type failKind int
+
+const (
+	failCheck failKind = iota
+	failInstall
+)
+
+// friendlyUpdateError turns a check or install failure into a headline
+// the user can act on; the raw error stays as a muted detail line.
+// mygo wraps its errors with fmt.Errorf, so the useful markers (HTTP
+// status codes, network failures, its own sentinels) sit deep in the
+// chain: walk the chain once and match the joined text.
+func friendlyUpdateError(kind failKind, err error) (headline, detail string) {
+	msg := ""
+	for e := err; e != nil; e = errors.Unwrap(e) {
+		msg += e.Error() + "\n"
+	}
+	switch {
+	case strings.Contains(msg, "404"), strings.Contains(msg, "no release is published"):
+		headline = "No update is published for this channel yet. If a new version just came out, give it a minute and check again."
+	case strings.Contains(msg, "403"), strings.Contains(msg, "rate limit"):
+		headline = "GitHub is not answering right now. Try again in a few minutes."
+	case strings.Contains(msg, "timeout"), strings.Contains(msg, "no such host"),
+		strings.Contains(msg, "connection refused"), strings.Contains(msg, "dial "),
+		strings.Contains(msg, "unreachable"), strings.Contains(msg, "EOF"),
+		strings.Contains(msg, "broken pipe"):
+		headline = "Couldn't reach GitHub. Check your internet connection and try again."
+	case strings.Contains(msg, "signature"), strings.Contains(msg, "not signed"),
+		strings.Contains(msg, "cannot verify"):
+		headline = "The update didn't pass verification and was not installed."
+	default:
+		if kind == failInstall {
+			headline = "Installing the update failed."
+		} else {
+			headline = "The update check failed."
+		}
+	}
+	return headline, err.Error()
+}
+
 // updateState is the dialog's model: written on the UI thread and by
 // workers through the mutex, read as a snapshot by the panel.
 type updateState struct {
@@ -57,7 +99,8 @@ type updateState struct {
 	phase    updatePhase
 	offer    *mygo.Update // non-nil while an offer or install is live
 	progress float64      // 0..1 while Downloading
-	err      string
+	headline string       // the failed phase's friendly headline
+	err      string       // the raw error, shown muted
 }
 
 var (
@@ -111,14 +154,17 @@ func (u *updateState) applyCheck(offer *mygo.Update, err error) {
 	case errors.Is(err, mygo.ErrUpdatesDisabled):
 		u.phase = updDisabled
 	default:
-		u.phase, u.err = updFailed, err.Error()
+		u.phase = updFailed
+		u.headline, u.err = friendlyUpdateError(failCheck, err)
 	}
 }
 
-// setFailed records a failed check or install (UI thread).
-func (u *updateState) setFailed(err error) {
+// setFailed records a failed check or install (UI thread): the headline
+// speaks for the user, the raw error stays as the muted detail.
+func (u *updateState) setFailed(kind failKind, err error) {
 	u.mu.Lock()
-	u.phase, u.err = updFailed, err.Error()
+	u.phase = updFailed
+	u.headline, u.err = friendlyUpdateError(kind, err)
 	u.mu.Unlock()
 }
 
@@ -153,7 +199,7 @@ func InstallUpdate() {
 		})
 		updateFromWorker(func() {
 			if err != nil {
-				upd.setFailed(err)
+				upd.setFailed(failInstall, err)
 			} else if updateOpen {
 				upd.setPhase(updInstalling) // relaunch is imminent
 				relaunchApp()
@@ -179,13 +225,14 @@ type updateView struct {
 	version  string
 	notes    string
 	progress float64
+	headline string
 	err      string
 }
 
 func (u *updateState) view() updateView {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	v := updateView{phase: u.phase, progress: u.progress, err: u.err}
+	v := updateView{phase: u.phase, progress: u.progress, headline: u.headline, err: u.err}
 	if u.offer != nil {
 		v.version, v.notes = u.offer.Version, u.offer.Notes
 	}
@@ -251,9 +298,18 @@ func updatePanel(c *ui.Context, s *AppState) {
 			ui.Text(c, "Updates are not enabled in development builds.").Bold()
 			closeRow()
 		case updFailed:
-			ui.Text(c, "The update failed.").Bold()
-			ui.Text(c, v.err).TextColor(th.TextMuted)
-			closeRow()
+			ui.Text(c, v.headline).Bold()
+			if v.err != "" {
+				ui.Text(c, v.err).TextColor(th.TextMuted)
+			}
+			ui.Row(c).FillWidth().Justify(ui.End).Gap(th.Space(2)).Children(func() {
+				if ui.Button(c, "Try Again").Clicked() {
+					CheckForUpdates() // back to Checking in this dialog
+				}
+				if ui.PrimaryButton(c, "Close").Clicked() {
+					updateOpen = false
+				}
+			})
 		default: // updIdle: a finished flow left the dialog open
 			closeRow()
 		}
