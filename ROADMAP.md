@@ -120,15 +120,24 @@ module; core work is testable on any platform, UI work is Windows-only.
    facade's existing AddFreeTextAsync exposed as a sixth annotation
    tool, app layer only. The toolbar's Text button (after Square),
    the palette's Annotate: Text and Ctrl+Shift+X arm it; a click lands
-   the default 220x36pt box at the click point, a 2pt+ drag the
-   dragged rect (both clamped inside the page box), and the inline
-   editor (the note editor's pattern) commits through AddFreeTextAsync
-   with the same undo hook: Enter creates, empty text cancels, Escape
-   sweeps the placement away, undo deletes, redo re-creates with the
-   text. The letter T would collide with ReopenClosedTab on Windows
-   (ui.Cmd IS ui.Ctrl there), so the chord is X. The existing-annot
-   machinery needed nothing: the overlay, hit-testing, delete and
-   restore already cover FreeText.
+   the default 220x36pt box at the click point (its anchor pulled back
+   from the page's far edges so a corner click lands a whole box), a
+   2pt+ drag the dragged rect (both clamped inside the page box), and
+   the inline editor (the note editor's pattern) commits through
+   AddFreeTextAsync with the same undo hook: Enter creates, empty text
+   cancels, Escape sweeps the placement away, undo deletes, redo
+   re-creates with the text. The letter T would collide with
+   ReopenClosedTab on Windows (ui.Cmd IS ui.Ctrl there), so the chord
+   is X. The existing-annot machinery needed nothing: the overlay,
+   hit-testing, delete and restore already cover FreeText.
+
+13. **Redone sticky notes stay visible** - `fix/sticky-note-restore-opacity`.
+   commitNote's hand-built undo snapshot carried a zero-value Opacity,
+   and RestoreEdit writes /CA for any value but 1, so a note undone and
+   redone came back with /CA 0 and painted its icon at zero alpha. The
+   snapshot now records the absent default, 1, the value the fork's
+   listings report for created notes, and the keyboard redo test pins
+   the restored note's opacity.
 
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 installer polish across more locales.
