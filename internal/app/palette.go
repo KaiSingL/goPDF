@@ -231,7 +231,7 @@ func rebuildPalette(s *AppState) {
 	// permits them; the run closures re-check at execution time.
 	if at := s.Active(); at != nil && at.CanAnnotate() {
 		for _, k := range []AnnotToolKind{AnnotToolHighlight, AnnotToolUnderline, AnnotToolStrikeout,
-			AnnotToolNote, AnnotToolSquare} {
+			AnnotToolNote, AnnotToolSquare, AnnotToolFreeText} {
 			kind := k
 			cmd("Annotate: "+annotToolLabel(kind), func() {
 				if cur := s.Active(); cur != nil && cur.Doc != nil && cur.CanAnnotate() {

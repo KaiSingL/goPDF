@@ -116,5 +116,19 @@ module; core work is testable on any platform, UI work is Windows-only.
    arrive in-app. Dismissed-while-checking niceties (an automatic
    startup check behind a settings toggle) stay deferred.
 
+10. **FreeText tool (type-on-page text)** - `feat/freetext-tool`. The
+   facade's existing AddFreeTextAsync exposed as a sixth annotation
+   tool, app layer only. The toolbar's Text button (after Square),
+   the palette's Annotate: Text and Ctrl+Shift+X arm it; a click lands
+   the default 220x36pt box at the click point, a 2pt+ drag the
+   dragged rect (both clamped inside the page box), and the inline
+   editor (the note editor's pattern) commits through AddFreeTextAsync
+   with the same undo hook: Enter creates, empty text cancels, Escape
+   sweeps the placement away, undo deletes, redo re-creates with the
+   text. The letter T would collide with ReopenClosedTab on Windows
+   (ui.Cmd IS ui.Ctrl there), so the chord is X. The existing-annot
+   machinery needed nothing: the overlay, hit-testing, delete and
+   restore already cover FreeText.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 installer polish across more locales.

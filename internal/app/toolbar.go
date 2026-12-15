@@ -110,6 +110,8 @@ func toolbar(c *ui.Context, s *AppState) ui.Element {
 				"Sticky note: click a page to place it", chromeIcons.note)
 			annotToolButton(c, s, t, AnnotToolSquare,
 				"Square: drag inside a page", chromeIcons.square)
+			annotToolButton(c, s, t, AnnotToolFreeText,
+				"Text (Ctrl+Shift+X), then click or drag on a page", chromeIcons.text)
 			// Undo/redo (undo.go, issue 6) close the annotation group:
 			// they undo its edits, nothing else. Disabled without a
 			// drainable stack or while a mutation is mid-flight; the

@@ -1,8 +1,10 @@
-// annotate_test.go covers the issue-3 annotation tools (annotate.go):
-// the toolbar group's permission gating, the armed-mode flow from tool
-// choice through a finished selection to the created annot (verified
-// through the facade's own listing), mode exit and selection cleanup,
-// the keyboard bindings, and Escape disarming.
+// annotate_test.go covers the issue-3 annotation tools (annotate.go)
+// and the issue-10 free-text tool: the toolbar group's permission
+// gating, the armed-mode flow from tool choice through a finished
+// selection to the created annot (verified through the facade's own
+// listing), mode exit and selection cleanup, the keyboard bindings, and
+// Escape disarming. The free-text flow tests walk both placement shapes
+// (the click's default box, the drag's rect) and every cancel path.
 package app
 
 import (
@@ -457,5 +459,241 @@ func TestAnnotOverlayGatedWhenDenied(t *testing.T) {
 	}
 	if tab.Annot.Listed != nil {
 		t.Fatalf("denied tab requested a listing: %+v", tab.Annot.Listed)
+	}
+}
+
+// TestFreeTextClickFlow: the armed text tool consumes the next page
+// click, lands the DEFAULT box (top-left at the click point, about
+// 220x36pt) and opens the editor; typed text commits into a FreeText
+// annot with the contents, and the mode is gone.
+func TestFreeTextClickFlow(t *testing.T) {
+	s := reproState(t, 3)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	// Learn the page-space point of the window click (a plain press's
+	// selection anchor), the overlay test's trick: the default box's
+	// top-left must land exactly there.
+	tt.Press(600, 400)
+	ax, ay := tab.Sel.Anchor[0], tab.Sel.Anchor[1]
+	tt.Release(600, 400)
+
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyX) // the binding, as users reach it
+	tt.Frame()
+	if tab.Annot.Tool != AnnotToolFreeText {
+		t.Fatalf("Ctrl+Shift+X did not arm the text tool: %d", tab.Annot.Tool)
+	}
+
+	tt.Press(600, 400) // over page 0's middle
+	tt.Release(600, 400)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the click did not open the text editor")
+	}
+	if tab.Annot.Tool != AnnotToolNone {
+		t.Fatal("the text tool did not exit on placement")
+	}
+	r := tab.Annot.FreeTextRect
+	if abs64(r.X0-ax) > 1 || abs64(r.Y0-ay) > 1 {
+		t.Fatalf("default box top-left (%v,%v), want the click (%v,%v)",
+			r.X0, r.Y0, ax, ay)
+	}
+	if abs64(r.X1-r.X0-freeTextDefW) > 1 || abs64(r.Y1-r.Y0-freeTextDefH) > 1 {
+		t.Fatalf("default box %vx%vpt, want about %vx%v",
+			r.X1-r.X0, r.Y1-r.Y0, freeTextDefW, freeTextDefH)
+	}
+
+	tt.Type("typed on the page")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tab.Annot.FreeTextOpen {
+		t.Fatal("Enter did not close the editor")
+	}
+
+	annots := waitTabAnnots(t, tt, tab, 0, 1)
+	if len(annots) != 1 || annots[0].Type.String() != "FreeText" {
+		t.Fatalf("created annot not freetext: %+v", annots)
+	}
+	if annots[0].Contents != "typed on the page" {
+		t.Fatalf("freetext body: %q", annots[0].Contents)
+	}
+	// The committed annot carries the placement's rect verbatim
+	// (the facade's listing reports it unchanged).
+	er := annots[0].Rect
+	if abs64(er.X0-r.X0) > 1 || abs64(er.Y0-r.Y0) > 1 ||
+		abs64(er.X1-r.X1) > 1 || abs64(er.Y1-r.Y1) > 1 {
+		t.Fatalf("committed rect %v drifted from the placement %v", er, r)
+	}
+	if s.StatusNotice != "" {
+		t.Fatalf("creation surfaced an error: %q", s.StatusNotice)
+	}
+}
+
+// TestFreeTextDragFlow: the toolbar button arms the tool too, and a real
+// drag lands the DRAGGED rect (the press point to the release point),
+// not the click's default box.
+func TestFreeTextDragFlow(t *testing.T) {
+	s := reproState(t, 3)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	tt.Press(600, 400)
+	ax, ay := tab.Sel.Anchor[0], tab.Sel.Anchor[1]
+	tt.Release(600, 400)
+
+	if err := tt.Click("Text"); err != nil {
+		t.Fatalf("text button: %v", err)
+	}
+	if tab.Annot.Tool != AnnotToolFreeText {
+		t.Fatalf("text tool not armed: %d", tab.Annot.Tool)
+	}
+
+	tt.Press(600, 400)
+	tt.Move(700, 500)
+	if !tab.Annot.FreeTextDrag {
+		t.Fatal("press did not start the text drag")
+	}
+	tt.Release(700, 500)
+	if tab.Annot.FreeTextDrag || tab.Annot.Tool != AnnotToolNone {
+		t.Fatalf("release: drag %v tool %d, want placement and disarmed",
+			tab.Annot.FreeTextDrag, tab.Annot.Tool)
+	}
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the release did not open the text editor")
+	}
+	// The 100x100 DIP drag is 75x75pt in page space.
+	r := tab.Annot.FreeTextRect
+	if abs64(r.X0-ax) > 1 || abs64(r.Y0-ay) > 1 {
+		t.Fatalf("dragged box top-left (%v,%v), want the press point (%v,%v)",
+			r.X0, r.Y0, ax, ay)
+	}
+	if abs64(r.X1-r.X0-75) > 1 || abs64(r.Y1-r.Y0-75) > 1 {
+		t.Fatalf("dragged box %vx%vpt, want the 75x75pt drag", r.X1-r.X0, r.Y1-r.Y0)
+	}
+
+	tt.Type("dragged box text")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	annots := waitTabAnnots(t, tt, tab, 0, 1)
+	if len(annots) != 1 || annots[0].Type.String() != "FreeText" {
+		t.Fatalf("created annot not freetext: %+v", annots)
+	}
+	if annots[0].Contents != "dragged box text" {
+		t.Fatalf("freetext body: %q", annots[0].Contents)
+	}
+}
+
+// TestFreeTextOneAxisSwipeLandsDefaultBox: a swipe that moved one axis
+// only is the OR rule's click, not the square's AND-rule drag: the
+// default box lands at the press point, not a zero-height sliver.
+func TestFreeTextOneAxisSwipeLandsDefaultBox(t *testing.T) {
+	s := reproState(t, 3)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	tt.Press(600, 400)
+	ax, ay := tab.Sel.Anchor[0], tab.Sel.Anchor[1]
+	tt.Release(600, 400)
+
+	if err := tt.Click("Text"); err != nil {
+		t.Fatalf("text button: %v", err)
+	}
+
+	tt.Press(600, 400)
+	tt.Move(700, 402) // one axis only: 2 DIPs down is under the 2pt line
+	tt.Release(700, 402)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the swipe did not land a placement")
+	}
+	r := tab.Annot.FreeTextRect
+	if abs64(r.X0-ax) > 1 || abs64(r.Y0-ay) > 1 {
+		t.Fatalf("swipe box top-left (%v,%v), want the press point (%v,%v)",
+			r.X0, r.Y0, ax, ay)
+	}
+	if abs64(r.X1-r.X0-freeTextDefW) > 1 || abs64(r.Y1-r.Y0-freeTextDefH) > 1 {
+		t.Fatalf("swipe box %vx%vpt, want the default %vx%v",
+			r.X1-r.X0, r.Y1-r.Y0, freeTextDefW, freeTextDefH)
+	}
+}
+
+// TestFreeTextEmptyEnterCancels: an empty commit drops the placement
+// with nothing created.
+func TestFreeTextEmptyEnterCancels(t *testing.T) {
+	s := reproState(t, 1)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	s.ToggleAnnotTool(tab, AnnotToolFreeText)
+	tt.Press(600, 400)
+	tt.Release(600, 400)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the click did not open the text editor")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tab.Annot.FreeTextOpen {
+		t.Fatal("empty Enter did not cancel")
+	}
+	if as := waitTabAnnots(t, tt, tab, 0, 0); len(as) != 0 {
+		t.Fatalf("empty Enter created an annot: %+v", as)
+	}
+}
+
+// TestFreeTextEscapeDismisses: Escape closes the editor's modal (ui.Modal's
+// own key handling, the docprops pattern) and the sweep drops the
+// placement, half-typed draft and all, with nothing created.
+func TestFreeTextEscapeDismisses(t *testing.T) {
+	s := reproState(t, 1)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	s.ToggleAnnotTool(tab, AnnotToolFreeText)
+	tt.Press(600, 400)
+	tt.Release(600, 400)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the click did not open the text editor")
+	}
+	tt.Type("half typed")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tab.Annot.FreeTextOpen {
+		t.Fatal("Escape did not dismiss the editor")
+	}
+	if as := waitTabAnnots(t, tt, tab, 0, 0); len(as) != 0 {
+		t.Fatalf("Escape created an annot: %+v", as)
+	}
+}
+
+// TestFreeTextGatedOnPermission: the toolbar button builds and arms for
+// a permissive document and not for one that denies PermAnnotate, and
+// the Ctrl+Shift+X binding no-ops on a denied tab (armAnnotTool's guard).
+func TestFreeTextGatedOnPermission(t *testing.T) {
+	s := reproState(t, 1)
+	tab := s.Active()
+	tt := ui.NewTester(toolbarView(s), 1200, 120)
+
+	if err := tt.Click("Text"); err != nil {
+		t.Fatalf("permissive doc: Text button missing: %v", err)
+	}
+	if tab.Annot.Tool != AnnotToolFreeText {
+		t.Fatalf("permissive doc: Text click left tool %d", tab.Annot.Tool)
+	}
+
+	tab.Permissions.Annotate = false          // the open-time snapshot denies it
+	s.ToggleAnnotTool(tab, AnnotToolFreeText) // disarm: the binding test starts from None
+	tt.Frame()
+	if err := tt.Click("Text"); err == nil {
+		t.Fatal("denied doc: Text button still clickable")
+	}
+
+	ttKey := ui.NewTester(s.View, 1200, 800)
+	ttKey.Key(ui.Ctrl|ui.Shift, ui.KeyX)
+	ttKey.Frame()
+	if tab.Annot.Tool != AnnotToolNone {
+		t.Fatalf("binding armed a denied tab: %d", tab.Annot.Tool)
 	}
 }
