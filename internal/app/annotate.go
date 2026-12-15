@@ -3,8 +3,10 @@
 // the NEXT finished text selection into a highlight, underline or
 // strikeout over the selection pipeline's exact quads, the sticky-note
 // placement with its inline editor, the square drag with its painted
-// preview, and the shared error routing into StatusNotice. The
-// existing-annot overlay arrives with the next commit.
+// preview, the free-text placement (issue 10) built from those two
+// patterns (a click or drag lands a box; an editor like the note's
+// takes the text), the existing-annot overlay and the shared error
+// routing into StatusNotice.
 //
 // # Flow (markup kinds)
 //
@@ -13,10 +15,14 @@
 // (selection.go); when the drag finishes AND the worker's exact quads
 // have landed (either order — the release may beat the last reply),
 // maybeCreateMarkup fires the facade call over the resolved quads, exits
-// the mode and clears the selection. The note and square kinds instead
-// take the next pointer gesture on a page (pageBoxInput routes it here):
-// one click places the note anchor and opens the editor, one drag draws
-// the square and commits on release.
+// the mode and clears the selection. The note, square and free-text
+// kinds instead take the next pointer gesture on a page (pageBoxInput
+// routes it here): one click places the note anchor and opens the
+// editor, one drag draws the square and commits on release, and the
+// free-text tool turns a click into a default-sized box at the click
+// point or a 2pt+ drag into the dragged rect, then opens its own editor:
+// Enter commits the typed text through AddFreeTextAsync, empty text or
+// a dismissal cancels with nothing created.
 //
 // The mutation callbacks (worker goroutines) hop to the UI thread
 // through annotDone, re-check the tab by ID and either report through
@@ -63,6 +69,7 @@ const (
 	AnnotToolStrikeout
 	AnnotToolNote   // commit 2
 	AnnotToolSquare // commit 2
+	AnnotToolFreeText
 )
 
 // Markup reports whether the kind draws over the text-selection quads
@@ -86,6 +93,8 @@ func (k AnnotToolKind) fitzType() fitz.AnnotType {
 		return fitz.AnnotText
 	case AnnotToolSquare:
 		return fitz.AnnotSquare
+	case AnnotToolFreeText:
+		return fitz.AnnotFreeText
 	}
 	return fitz.AnnotUnknown
 }
@@ -103,6 +112,8 @@ func annotToolLabel(k AnnotToolKind) string {
 		return "Sticky Note"
 	case AnnotToolSquare:
 		return "Square"
+	case AnnotToolFreeText:
+		return "Text"
 	}
 	return ""
 }
@@ -127,12 +138,21 @@ const (
 	noteAnchorH = 36.0
 )
 
+// freeTextDefW/H is the default text box a click places, in PAGE-SPACE
+// points: wide enough for a sentence, one line tall, its top-left AT the
+// click point (a text box grows down-right from where the tap landed),
+// clamped inside the page box.
+const (
+	freeTextDefW = 220.0
+	freeTextDefH = 36.0
+)
+
 // AnnotState is the annotation state of one tab. UI thread only, like the
 // rest of Tab; worker results land through updateFromWorker hops that
 // re-check the tab.
 type AnnotState struct {
 	// Tool is the pending creation tool; the next selection (markup) or
-	// click/drag (note, square) consumes it.
+	// click/drag (note, square, free text) consumes it.
 	Tool AnnotToolKind
 
 	// Note placement: the click landed, the inline editor is up.
@@ -146,6 +166,20 @@ type AnnotState struct {
 	SquarePage   int
 	SquareAnchor [2]float64
 	SquareCur    [2]float64
+
+	// FreeText drag (page space, clamped inside the page box): the
+	// square drag's pattern, but the release lands a placement, not an
+	// annot — the editor below commits the text.
+	FreeTextDrag   bool
+	FreeTextPage   int // the drag's page, and the placement's
+	FreeTextAnchor [2]float64
+	FreeTextCur    [2]float64
+
+	// FreeText placement: the box has landed (dragged or the default),
+	// the inline editor is up.
+	FreeTextOpen  bool
+	FreeTextRect  fitz.Rect // page space, clamped inside the page box
+	FreeTextDraft string    // the editor's per-tab draft text
 
 	// Existing-annot overlay (the interactive layer over the rendered
 	// appearances): one listing per page, requested lazily when a page
@@ -427,6 +461,169 @@ func (s *AppState) CommitSquareDrag(t *Tab) {
 	t.Annot.mutating = true
 	t.Doc.AddSquareAsync(page, rect, squareColor, 1,
 		s.recordCreate(t, annotToolLabel(AnnotToolSquare), page, snap))
+}
+
+// ---- free text ---------------------------------------------------------
+
+// StartFreeTextDrag consumes the press of an armed text tool and begins
+// the drag at x,y (local DIPs on page), in page space: the square
+// drag's opening half.
+func (s *AppState) StartFreeTextDrag(t *Tab, page int, x, y float32) {
+	if t == nil || t.Doc == nil || !t.CanAnnotate() {
+		return
+	}
+	k := pageDipScale(t, page, t.Zoom)
+	px, py := dipToPagePt(t, page, k, x, y)
+	w0, h0 := t.Doc.PageSize(page)
+	ox, oy := t.Doc.PageOrigin(page)
+	px = min(max(px, ox), ox+w0)
+	py = min(max(py, oy), oy+h0)
+	t.Annot.FreeTextDrag = true
+	t.Annot.FreeTextPage = page
+	t.Annot.FreeTextAnchor = [2]float64{px, py}
+	t.Annot.FreeTextCur = [2]float64{px, py}
+}
+
+// ExtendFreeTextDrag moves the drag point (local DIPs, may lie outside
+// the page during a captured drag; clamped to the page box).
+func (s *AppState) ExtendFreeTextDrag(t *Tab, page int, x, y float32) {
+	if t == nil || !t.Annot.FreeTextDrag || t.Annot.FreeTextPage != page {
+		return
+	}
+	k := pageDipScale(t, page, t.Zoom)
+	px, py := dipToPagePt(t, page, k, x, y)
+	w0, h0 := t.Doc.PageSize(page)
+	ox, oy := t.Doc.PageOrigin(page)
+	t.Annot.FreeTextCur = [2]float64{
+		min(max(px, ox), ox+w0),
+		min(max(py, oy), oy+h0),
+	}
+}
+
+// freeTextRectPts is the free-text drag's page-space rect, normalized.
+func (t *Tab) freeTextRectPts() (x0, y0, x1, y1 float64) {
+	x0, y0 = t.Annot.FreeTextAnchor[0], t.Annot.FreeTextAnchor[1]
+	x1, y1 = t.Annot.FreeTextCur[0], t.Annot.FreeTextCur[1]
+	if x0 > x1 {
+		x0, x1 = x1, x0
+	}
+	if y0 > y1 {
+		y0, y1 = y1, y0
+	}
+	return
+}
+
+// CommitFreeTextDrag ends the drag and lands the placement: a real rect
+// (2pt or more on BOTH axes) is the dragged box, anything smaller the
+// default box with its top-left at the click point. The square treats a
+// one-axis swipe as a real drag; a text box with no height has nowhere
+// to draw its line, so here such a swipe lands the default box instead.
+// Either way the far edges clamp inside the page box, the tool exits
+// (the note's rule: the gesture was the promise) and the inline editor
+// opens for the text; nothing reaches the document until it commits.
+func (s *AppState) CommitFreeTextDrag(t *Tab) {
+	if t == nil || !t.Annot.FreeTextDrag {
+		return
+	}
+	t.Annot.FreeTextDrag = false
+	if t.Doc == nil || !t.CanAnnotate() {
+		return
+	}
+	page := t.Annot.FreeTextPage
+	w0, h0 := t.Doc.PageSize(page)
+	ox, oy := t.Doc.PageOrigin(page)
+	x0, y0, x1, y1 := t.freeTextRectPts()
+	if x1-x0 < 2 || y1-y0 < 2 {
+		// A click: the default box. The anchor is already inside the
+		// page box (the press clamped it); only the far edges need
+		// the clamp below.
+		x0, y0 = t.Annot.FreeTextAnchor[0], t.Annot.FreeTextAnchor[1]
+		x1, y1 = x0+freeTextDefW, y0+freeTextDefH
+	}
+	x1 = min(x1, ox+w0)
+	y1 = min(y1, oy+h0)
+	t.Annot.Tool = AnnotToolNone
+	t.Annot.FreeTextOpen = true
+	t.Annot.FreeTextRect = fitz.Rect{X0: x0, Y0: y0, X1: x1, Y1: y1}
+	freeTextPlaced = true // the overlay's open edge clears the field
+}
+
+// The free-text editor follows the note editor's pattern exactly (the
+// per-tab draft on Tab.Annot, a package-level open-edge flag): several
+// tabs can hold placements at once, tab switches must not wipe a
+// half-typed draft, and any dismissal (Escape, backdrop, Cancel) leaves
+// the flag down while FreeTextOpen is still set for a build — the sweep
+// converts that into a dropped placement.
+var freeTextPlaced bool
+
+// freeTextEditorOverlay renders the text editor while the active tab
+// has a placement open (the note editor's pattern). ui.Modal handles
+// Escape and click-outside by clearing the open flag (verified against
+// the pinned mygo v0.11.1 source), which the sweep below converts into
+// a cancelled placement. The placement targets the tab it started on;
+// switching tabs hides the editor until that tab is active again.
+func freeTextEditorOverlay(c *ui.Context, s *AppState) {
+	t := s.Active()
+	if t == nil || !t.Annot.FreeTextOpen {
+		freeTextPlaced = false
+		return
+	}
+	if freeTextPlaced { // opened since the last build: fresh field, per tab
+		freeTextPlaced = false
+		t.Annot.FreeTextDraft = ""
+	}
+	ui.Modal(c, &t.Annot.FreeTextOpen, func() { freeTextEditorPanel(c, s, t) })
+}
+
+// freeTextEditorPanel is the editor itself: one text field, Enter
+// commits (empty cancels), the button row mirrors it. Built while the
+// modal is open; re-checks the tab like the password panel does.
+func freeTextEditorPanel(c *ui.Context, s *AppState, t *Tab) {
+	th := c.Theme()
+	ui.Column(c).Width(440).Gap(th.Space(2)).Children(func() {
+		ui.Text(c, "Text").Bold().FontSize(th.FontSize * 1.15)
+		ui.Text(c, fmt.Sprintf("Page %d", t.Annot.FreeTextPage+1)).
+			TextColor(th.TextMuted).FontSize(th.FontSize * 0.9).SingleLine()
+		in := ui.TextInput(c, &t.Annot.FreeTextDraft).
+			Placeholder("Text to place (empty cancels)").AutoFocus()
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(th.Space(1)).Children(func() {
+			if ui.Button(c, "Cancel").Clicked() {
+				t.Annot.FreeTextOpen = false // sweep drops the placement
+			}
+			if ui.PrimaryButton(c, "Add text").Clicked() {
+				s.commitFreeText(t)
+			}
+		})
+		if in.Submitted() { // Enter in the field commits too
+			s.commitFreeText(t)
+		}
+	})
+}
+
+// commitFreeText creates the on-page text from the editor's contents
+// and closes it; an empty text cancels with nothing created. The undo
+// snapshot mirrors what AddFreeTextAsync writes — the rect and the
+// contents, with the opacity the annot never carried (PageAnnot's
+// absent /CA is 1, so RestoreEdit re-creates it without one) — the
+// square's rule; a zero opacity here would restore an invisible annot.
+func (s *AppState) commitFreeText(t *Tab) {
+	if t == nil || !t.Annot.FreeTextOpen {
+		return
+	}
+	t.Annot.FreeTextOpen = false
+	text := strings.TrimSpace(t.Annot.FreeTextDraft)
+	t.Annot.FreeTextDraft = ""
+	if text == "" || t.Doc == nil {
+		return // empty Enter cancels the placement
+	}
+	page := t.Annot.FreeTextPage
+	rect := t.Annot.FreeTextRect
+	snap := pdf.PageAnnot{
+		Type: fitz.AnnotFreeText, Rect: rect, Contents: text, Opacity: 1,
+	}
+	t.Annot.mutating = true
+	t.Doc.AddFreeTextAsync(page, rect, text,
+		s.recordCreate(t, annotToolLabel(AnnotToolFreeText), page, snap))
 }
 
 // ---- existing-annot overlay --------------------------------------------

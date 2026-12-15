@@ -125,6 +125,15 @@ func shortcuts(c *ui.Context, s *AppState) {
 	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyU, armAnnotTool(s, AnnotToolUnderline))
 	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyK, armAnnotTool(s, AnnotToolStrikeout))
 
+	// The free-text tool (annotate.go, issue 10) takes Ctrl+Shift+X. T
+	// would be the natural letter for a Text tool, but ui.Cmd IS ui.Ctrl
+	// on Windows (the pinned mygo v0.11.1 source defines Cmd as Ctrl
+	// everywhere but macOS), and Ctrl+Shift+T is ReopenClosedTab above:
+	// the chord would collide on the platform the app ships on. X is
+	// clear of every other binding in this file and of the menus, and
+	// like the markup chords it no-ops for tabs that deny PermAnnotate.
+	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyX, armAnnotTool(s, AnnotToolFreeText))
+
 	// Saving (save.go): Ctrl+S same-path, Ctrl+Shift+S Save-As through
 	// the native picker. Both are clear of every other binding.
 	c.OnShortcut(ui.Ctrl, ui.KeyS, func() {
@@ -167,7 +176,8 @@ func shortcuts(c *ui.Context, s *AppState) {
 			switch {
 			case t != nil && t.Annot.Tool != AnnotToolNone:
 				t.Annot.Tool = AnnotToolNone
-				t.Annot.SquareDrag = false // cancels a drag mid-gesture too
+				t.Annot.SquareDrag = false   // cancels a drag mid-gesture too
+				t.Annot.FreeTextDrag = false // the text tool's, same rule
 			case t != nil && t.Sel.Active:
 				t.ClearSelection()
 			}

@@ -417,18 +417,27 @@ func buildPage(c *ui.Context, s *AppState, t *Tab, i int, box pageBox, g geom, r
 	// show through the RENDERED appearance only, never double-painted.
 	s.requestAnnots(t, i)
 	annots := annotPaintList(t, i, pageDipScale(t, i, z))
-	// The square drag's live preview (annotate.go): a thin outline in
-	// the same overlay pass, the selection/hit painting style.
+	// The drag previews (annotate.go): thin accent outlines in the
+	// same overlay pass, the selection/hit painting style — the square
+	// tool's drag, and the text tool's box drag.
+	hasSquare := t.Annot.SquareDrag && t.Annot.SquarePage == i
 	var squareRect [4]float32
-	if t.Annot.SquareDrag && t.Annot.SquarePage == i {
+	if hasSquare {
 		x0, y0, x1, y1 := t.squareRectPts()
 		squareRect = spanDipRect(t, i, pdf.TextSpan{
 			X: x0, Y: y0, W: x1 - x0, H: y1 - y0,
 		}, pageDipScale(t, i, z))
 	}
+	hasFreeText := t.Annot.FreeTextDrag && t.Annot.FreeTextPage == i
+	var freeTextRect [4]float32
+	if hasFreeText {
+		x0, y0, x1, y1 := t.freeTextRectPts()
+		freeTextRect = spanDipRect(t, i, pdf.TextSpan{
+			X: x0, Y: y0, W: x1 - x0, H: y1 - y0,
+		}, pageDipScale(t, i, z))
+	}
 	var curCol, otherCol, selCol, annotFill, annotLine ui.Color
-	hasSquare := t.Annot.SquareDrag && t.Annot.SquarePage == i
-	if len(hits) > 0 || len(selRects) > 0 || hasSquare || len(annots) > 0 {
+	if len(hits) > 0 || len(selRects) > 0 || hasSquare || hasFreeText || len(annots) > 0 {
 		curCol, otherCol = hitCurLight, hitOtherLight
 		if c.Theme().Dark {
 			curCol, otherCol = hitCurDark, hitOtherDark
@@ -459,7 +468,7 @@ func buildPage(c *ui.Context, s *AppState, t *Tab, i int, box pageBox, g geom, r
 			ui.Textf(c, "Page %d", i+1).TextColor(c.Theme().TextMuted)
 		})
 	})
-	if len(hits) > 0 || len(selRects) > 0 || label != "" || hasSquare || len(annots) > 0 {
+	if len(hits) > 0 || len(selRects) > 0 || label != "" || hasSquare || hasFreeText || len(annots) > 0 {
 		markerCol := c.Theme().Accent.Alpha(0.85)
 		selStroke := c.Theme().Accent
 		e.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -515,6 +524,16 @@ func buildPage(c *ui.Context, s *AppState, t *Tab, i int, box pageBox, g geom, r
 					H: squareRect[3],
 				}, c.Theme().Accent, 2, 1)
 			}
+			// The text tool's box drag: the same outline, the box the
+			// placement will land in (annotate.go).
+			if hasFreeText {
+				p.Stroke(ui.Rect{
+					X: r.X + freeTextRect[0],
+					Y: r.Y + freeTextRect[1],
+					W: freeTextRect[2],
+					H: freeTextRect[3],
+				}, c.Theme().Accent, 2, 1)
+			}
 			// The selection paints above the hits: it is the user's own
 			// action, the thing under the pointer right now.
 			for _, rc := range selRects {
@@ -553,9 +572,10 @@ func snapScrollTo(y float32) {
 }
 
 // pageInput is the input handler of one page box (the innermost handler
-// where the pointer is — it shadows the scroll's while over a page). An
+// where the pointer is - it shadows the scroll's while over a page). An
 // armed annotation tool takes the gesture first (annotate.go): the note
-// tool consumes the next click, the square tool the next drag. A plain
+// tool consumes the next click, the square tool the next drag, the text
+// tool the next click or drag. A plain
 // left press starts a text selection; the moves and release of a
 // captured drag keep arriving here in page-local DIPs. Zoom gestures
 // (InputZoom, Ctrl+wheel) forward to the viewer's handler with the
@@ -583,6 +603,21 @@ func pageBoxInput(s *AppState, t *Tab, g geom, i int, ev ui.InputEvent) bool {
 				return true
 			case ev.Kind == ui.InputPointerUp && t.Annot.SquareDrag:
 				s.CommitSquareDrag(t)
+				return true
+			}
+		case AnnotToolFreeText:
+			// The text tool's release lands a placement either way (a
+			// drag's rect or the click's default box) and opens the
+			// editor (annotate.go); the annot itself waits for Enter.
+			switch {
+			case ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods == 0:
+				s.StartFreeTextDrag(t, i, ev.X, ev.Y)
+				return true
+			case ev.Kind == ui.InputPointerMove && t.Annot.FreeTextDrag && t.Annot.FreeTextPage == i:
+				s.ExtendFreeTextDrag(t, i, ev.X, ev.Y)
+				return true
+			case ev.Kind == ui.InputPointerUp && t.Annot.FreeTextDrag:
+				s.CommitFreeTextDrag(t)
 				return true
 			}
 		}

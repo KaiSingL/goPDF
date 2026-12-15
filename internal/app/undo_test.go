@@ -4,7 +4,9 @@ package app
 // end to end through real documents: a create undone and redone through
 // the keyboard chord, a delete restored verbatim (the ID remap included),
 // and the full create/delete round trip walked in both directions. The
-// stacks' single-flight discipline is asserted between every step.
+// stacks' single-flight discipline is asserted between every step. The
+// issue-10 free-text tool's create walks the same chords (undo of a
+// Text commit deletes, redo re-creates it with the contents).
 
 import (
 	"testing"
@@ -74,6 +76,65 @@ func placeNote(t *testing.T, tt *ui.Tester, s *AppState, tab *Tab, body string) 
 	s.commitNote(tab)
 	pumpUntil(t, tt, func() bool { return len(tab.Annot.Undo) == 1 && !tab.Annot.mutating },
 		"note creation never recorded an undo entry")
+}
+
+// placeFreeText creates one on-page text through the state machine (a
+// click-sized drag lands the default box; the editor flow minus the
+// modal), returning once the undo entry has landed. The click sits at
+// page-local (400,300) DIPs, far enough from the page's right edge that
+// the 220pt default box lands unclamped and its shape is assertable.
+func placeFreeText(t *testing.T, tt *ui.Tester, s *AppState, tab *Tab, body string) {
+	t.Helper()
+	s.StartFreeTextDrag(tab, 0, 400, 300)
+	s.CommitFreeTextDrag(tab)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("placement did not open the editor state")
+	}
+	tab.Annot.FreeTextDraft = body
+	s.commitFreeText(tab)
+	pumpUntil(t, tt, func() bool { return len(tab.Annot.Undo) == 1 && !tab.Annot.mutating },
+		"freetext creation never recorded an undo entry")
+}
+
+// TestFreeTextUndoRedo: a committed on-page text, undone through Ctrl+Z
+// (the annot is gone) and restored through Ctrl+Y with its contents and
+// rect, the entry's id remapped to the re-create's fresh number.
+func TestFreeTextUndoRedo(t *testing.T) {
+	s := reproState(t, 3)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	placeFreeText(t, tt, s, tab, "undo me")
+	if len(tab.Annot.Redo) != 0 {
+		t.Fatal("a fresh create left a redo stack behind")
+	}
+
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	pumpUntil(t, tt, func() bool {
+		return len(tab.Annot.Undo) == 0 && len(tab.Annot.Redo) == 1 && !tab.Annot.mutating
+	}, "Ctrl+Z never undid the create")
+	if got := exactAnnots(t, tt, tab, 0, 0); len(got) != 0 {
+		t.Fatalf("undo left annots behind: %+v", got)
+	}
+
+	tt.Key(ui.Ctrl, ui.KeyY)
+	pumpUntil(t, tt, func() bool {
+		return len(tab.Annot.Undo) == 1 && len(tab.Annot.Redo) == 0
+	}, "Ctrl+Y never redid the create")
+	annots := exactAnnots(t, tt, tab, 0, 1)
+	if annots[0].Contents != "undo me" || annots[0].Type != fitz.AnnotFreeText {
+		t.Fatalf("redone freetext: %+v", annots[0])
+	}
+	if tab.Annot.Undo[0].id != annots[0].ID {
+		t.Fatalf("redo did not remap the entry id: entry %d, annot %d",
+			tab.Annot.Undo[0].id, annots[0].ID)
+	}
+	// The redone box keeps the placement's default-box rect.
+	r := annots[0].Rect
+	if abs64(r.X1-r.X0-freeTextDefW) > 1 || abs64(r.Y1-r.Y0-freeTextDefH) > 1 {
+		t.Fatalf("redone freetext rect %v, want the default box's shape", r)
+	}
 }
 
 // TestUndoRedoKeyboard: a committed note, undone through Ctrl+Z and
