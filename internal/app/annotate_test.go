@@ -618,6 +618,42 @@ func TestFreeTextOneAxisSwipeLandsDefaultBox(t *testing.T) {
 	}
 }
 
+// TestFreeTextCornerClickLandsWholeBox: a click at the page's far
+// corner lands the default box pulled back inside, whole and flush
+// with the edges, not the zero-size rect a far-edge clamp alone
+// would collapse to.
+func TestFreeTextCornerClickLandsWholeBox(t *testing.T) {
+	s := reproState(t, 1)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	w, h := tab.Doc.PageSize(0)
+	ox, oy := tab.Doc.PageOrigin(0)
+	k := pageDipScale(tab, 0, tab.Zoom)
+	// page-local DIPs of the far corner: dipToPagePt divides by k and
+	// adds the origin itself, so the target is size*k, not (origin+size)/k.
+	cx, cy := float32(w*k), float32(h*k)
+	s.StartFreeTextDrag(tab, 0, cx, cy)
+	s.CommitFreeTextDrag(tab)
+
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the corner click did not open the text editor")
+	}
+	r := tab.Annot.FreeTextRect
+	if abs64(r.X1-r.X0-freeTextDefW) > 1 || abs64(r.Y1-r.Y0-freeTextDefH) > 1 {
+		t.Fatalf("corner box %vx%vpt, want the whole default %vx%v",
+			r.X1-r.X0, r.Y1-r.Y0, freeTextDefW, freeTextDefH)
+	}
+	if abs64(r.X1-(ox+w)) > 1 || abs64(r.Y1-(oy+h)) > 1 {
+		t.Fatalf("corner box far edges (%v,%v), want flush with the page corner (%v,%v)",
+			r.X1, r.Y1, ox+w, oy+h)
+	}
+	if r.X0 < ox-1 || r.Y0 < oy-1 {
+		t.Fatalf("corner box left the page: %v", r)
+	}
+}
+
 // TestFreeTextEmptyEnterCancels: an empty commit drops the placement
 // with nothing created.
 func TestFreeTextEmptyEnterCancels(t *testing.T) {
