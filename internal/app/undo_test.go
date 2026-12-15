@@ -112,6 +112,11 @@ func TestUndoRedoKeyboard(t *testing.T) {
 		t.Fatalf("redo did not remap the entry id: entry %d, annot %d",
 			tab.Annot.Undo[0].id, annots[0].ID)
 	}
+	// The restored note keeps the absent-/CA default: a zero-value
+	// snapshot would re-create it with /CA 0, invisible on the page.
+	if annots[0].Opacity != 1 {
+		t.Fatalf("redone note restored invisible: /CA %v", annots[0].Opacity)
+	}
 	// The second redo chord is the same action: undo once more, then
 	// bring the note back with Ctrl+Shift+Z.
 	tt.Key(ui.Ctrl, ui.KeyZ)

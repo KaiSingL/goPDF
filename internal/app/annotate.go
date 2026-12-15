@@ -295,7 +295,10 @@ func (s *AppState) commitNote(t *Tab) {
 	}
 	page := t.Annot.NotePage
 	rect := t.noteRect()
-	snap := pdf.PageAnnot{Type: fitz.AnnotText, Rect: rect, Contents: note}
+	// Opacity 1 mirrors the absent /CA a created note carries (the fork
+	// lists absent as 1): RestoreEdit writes /CA for any value but 1, so
+	// a zero-value snapshot would restore the note invisible.
+	snap := pdf.PageAnnot{Type: fitz.AnnotText, Rect: rect, Contents: note, Opacity: 1}
 	t.Annot.mutating = true
 	t.Doc.AddTextAsync(page, rect, note,
 		s.recordCreate(t, annotToolLabel(AnnotToolNote), page, snap))
