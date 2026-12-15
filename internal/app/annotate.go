@@ -515,7 +515,8 @@ func (t *Tab) freeTextRectPts() (x0, y0, x1, y1 float64) {
 
 // CommitFreeTextDrag ends the drag and lands the placement: a real rect
 // (2pt or more on BOTH axes) is the dragged box, anything smaller the
-// default box with its top-left at the click point. The square treats a
+// default box with its top-left at the click point, pulled back from
+// the page's far edges so the box lands whole. The square treats a
 // one-axis swipe as a real drag; a text box with no height has nowhere
 // to draw its line, so here such a swipe lands the default box instead.
 // Either way the far edges clamp inside the page box, the tool exits
@@ -534,10 +535,14 @@ func (s *AppState) CommitFreeTextDrag(t *Tab) {
 	ox, oy := t.Doc.PageOrigin(page)
 	x0, y0, x1, y1 := t.freeTextRectPts()
 	if x1-x0 < 2 || y1-y0 < 2 {
-		// A click: the default box. The anchor is already inside the
-		// page box (the press clamped it); only the far edges need
-		// the clamp below.
+		// A click: the default box, its anchor pulled back from the
+		// page's far edges so the whole box lands inside (a corner
+		// click clamped only at the far edge would collapse to a
+		// zero-size rect with nowhere to draw). Pages smaller than
+		// the default clamp the far edges below instead.
 		x0, y0 = t.Annot.FreeTextAnchor[0], t.Annot.FreeTextAnchor[1]
+		x0 = min(max(x0, ox), ox+max(w0-freeTextDefW, 0))
+		y0 = min(max(y0, oy), oy+max(h0-freeTextDefH, 0))
 		x1, y1 = x0+freeTextDefW, y0+freeTextDefH
 	}
 	x1 = min(x1, ox+w0)

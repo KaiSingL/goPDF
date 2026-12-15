@@ -584,6 +584,40 @@ func TestFreeTextDragFlow(t *testing.T) {
 	}
 }
 
+// TestFreeTextOneAxisSwipeLandsDefaultBox: a swipe that moved one axis
+// only is the OR rule's click, not the square's AND-rule drag: the
+// default box lands at the press point, not a zero-height sliver.
+func TestFreeTextOneAxisSwipeLandsDefaultBox(t *testing.T) {
+	s := reproState(t, 3)
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab := s.Active()
+	pumpToPage0(t, tt)
+
+	tt.Press(600, 400)
+	ax, ay := tab.Sel.Anchor[0], tab.Sel.Anchor[1]
+	tt.Release(600, 400)
+
+	if err := tt.Click("Text"); err != nil {
+		t.Fatalf("text button: %v", err)
+	}
+
+	tt.Press(600, 400)
+	tt.Move(700, 402) // one axis only: 2 DIPs down is under the 2pt line
+	tt.Release(700, 402)
+	if !tab.Annot.FreeTextOpen {
+		t.Fatal("the swipe did not land a placement")
+	}
+	r := tab.Annot.FreeTextRect
+	if abs64(r.X0-ax) > 1 || abs64(r.Y0-ay) > 1 {
+		t.Fatalf("swipe box top-left (%v,%v), want the press point (%v,%v)",
+			r.X0, r.Y0, ax, ay)
+	}
+	if abs64(r.X1-r.X0-freeTextDefW) > 1 || abs64(r.Y1-r.Y0-freeTextDefH) > 1 {
+		t.Fatalf("swipe box %vx%vpt, want the default %vx%v",
+			r.X1-r.X0, r.Y1-r.Y0, freeTextDefW, freeTextDefH)
+	}
+}
+
 // TestFreeTextEmptyEnterCancels: an empty commit drops the placement
 // with nothing created.
 func TestFreeTextEmptyEnterCancels(t *testing.T) {
