@@ -2,7 +2,6 @@ package ocr
 
 import (
 	"errors"
-	"image"
 	"os"
 	"strings"
 	"testing"
@@ -63,6 +62,3 @@ func TestErrUnsupportedExists(t *testing.T) {
 		t.Fatal("ErrUnsupported is nil")
 	}
 }
-
-// keep image referenced for future fixtures (harmless).
-var _ = image.Point{}

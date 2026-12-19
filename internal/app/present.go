@@ -97,6 +97,7 @@ func (s *AppState) StartPresenting() {
 	// activation), so their prompts always have chrome to show in.
 	s.ShowPalette = false
 	s.ShowSearchPanel = false
+	s.ShowOCRPanel = false // the right panel's other mode (issue 10)
 	s.ShowGoTo = false
 	t.Presenting = true
 	t.presentRestore = &presentRestore{

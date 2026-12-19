@@ -94,7 +94,8 @@ func (s *AppState) openSearchPanel() {
 	if t := s.Active(); t == nil || t.IsEmpty() {
 		return
 	}
-	s.ShowOCRPanel = false // one right panel, one mode (view.go)
+	s.ShowOCRPanel = false  // one right panel, one mode (view.go)
+	s.RightMode = RightFind // the slot's content, sticky through the exit glide
 	s.ShowSearchPanel = true
 	SearchFocus = fmt.Sprintf("search-%d", searchFocusSeq.Add(1))
 }

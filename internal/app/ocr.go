@@ -70,6 +70,7 @@ func (s *AppState) StartOCR(t *Tab) {
 	page := t.CurPage
 	s.ShowOCRPanel = true
 	s.ShowSearchPanel = false // one right panel, one mode (view.go)
+	s.RightMode = RightOCR    // the slot's content, sticky through the exit glide
 	if t.OCR.Phase == OCRDone && t.OCR.Page == page && t.OCR.Text != "" {
 		// The session cache: the last recognized text of this page shows
 		// now. An empty result is not cached (clicking again retries:
@@ -87,13 +88,11 @@ func (s *AppState) StartOCR(t *Tab) {
 	// *fitz.Document-per-goroutine rule); everything after it (the PNG
 	// encode and sysocr) runs on a plain goroutine, off the UI thread.
 	pw, ph := t.Doc.PageSize(page)
-	w, h := pw, ph
-	if t.Rotate == 90 || t.Rotate == 270 {
-		w, h = h, w
-	}
+	// ocrDPI looks only at the longest side, which the page's view
+	// rotation does not change; RenderAsync gets the rotation itself.
 	t.Doc.RenderAsync(pdf.RenderReq{
 		Page:   page,
-		DPI:    ocrDPI(w, h),
+		DPI:    ocrDPI(pw, ph),
 		Rotate: t.Rotate,
 		Kind:   pdf.KindPage,
 	}, func(img *image.RGBA, err error) { // doc worker goroutine

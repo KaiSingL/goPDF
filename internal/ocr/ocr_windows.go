@@ -31,7 +31,7 @@ var (
 	availDone bool
 )
 
-// probe recognizes a 1x1 PNG once through the real engine and records
+// probe recognizes a 4x4 PNG once through the real engine and records
 // whether the machine can OCR at all.
 func probe() error {
 	availMu.Lock()

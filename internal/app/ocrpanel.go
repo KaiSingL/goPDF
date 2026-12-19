@@ -89,10 +89,10 @@ func ocrHeader(c *ui.Context, s *AppState, t *Tab) {
 			ui.Textf(c, "Page %d", t.OCR.Page+1).TextColor(th.TextMuted).FontSize(12)
 		}
 
-		copy := ui.Button(c, "Copy").Label("Copy OCR text").
+		copyBtn := ui.Button(c, "Copy").Label("Copy OCR text").
 			Tooltip("Copy the recognized text").
 			Disabled(t.OCR.Phase != OCRDone || t.OCR.Text == "" || !t.CanCopy())
-		copy.OnClick(func() {
+		copyBtn.OnClick(func() {
 			if text := t.OCR.Text; t.CanCopy() && text != "" {
 				c.WriteClipboard(text)
 				s.StatusNotice = "OCR text copied"

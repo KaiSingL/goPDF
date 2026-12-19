@@ -191,6 +191,19 @@ func (t *Tab) PageSizePt(page int) (w, h float64) {
 	return w, h
 }
 
+// RightMode selects which panel occupies the right utility slot (view.go):
+// Find and OCR share one slot, one mode, and each opener sets the mode it
+// opens (openSearchPanel → RightFind, StartOCR → RightOCR). Close paths
+// only clear the Show* flags, never the mode, so a panel closing mid-glide
+// keeps rendering itself through its slide-out instead of flashing the
+// other panel's content as it leaves.
+type RightMode int
+
+const (
+	RightFind RightMode = iota // the Find search panel (searchpanel.go)
+	RightOCR                   // the OCR text panel (ocrpanel.go, issue 10)
+)
+
 // AppState is the whole reader UI state (spec §6).
 type AppState struct {
 	Tabs        []*Tab
@@ -199,13 +212,19 @@ type AppState struct {
 	ShowSidebar bool
 	ShowPalette bool // Ctrl+K command palette overlay
 
+	// RightMode is the right utility slot's mode (Find or OCR). Openers
+	// set it; close paths leave it alone, so the departing panel glides
+	// out as itself (see the RightMode declaration below).
+	RightMode RightMode
+
 	// ShowSearchPanel toggles the right-side in-document search results
 	// panel (Ctrl+F, the toolbar's search icon); searchpanel.go builds it.
 	ShowSearchPanel bool
 
-	// ShowOCRPanel toggles the right-side OCR text panel (the toolbar's
-	// OCR button and the palette's "OCR Current Page"); ocrpanel.go
-	// builds it, view.go slides it beside the search panel.
+	// ShowOCRPanel toggles the right-side OCR text panel (Tools ▸ OCR
+	// Current Page, the toolbar More menu, the palette command,
+	// Cmd/Ctrl+Shift+O); ocrpanel.go builds it. It shares the right
+	// utility slot with Find (RightMode: one slot, one mode).
 	ShowOCRPanel bool
 
 	// ShowProperties toggles the Document Properties dialog (File ▸

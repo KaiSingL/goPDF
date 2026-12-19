@@ -469,8 +469,21 @@ func TestOCRSharedRightPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	// Mid-glide (halfway through the 200 ms slide-out) the departing panel
+	// still renders as itself: the Find panel must never flash in its place
+	// as the OCR panel leaves (the RightMode contract, view.go).
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if tt.HasText("Search document") || tt.HasText("Close search") {
+		t.Fatalf("Find content flashed during the OCR panel's exit glide; texts %q", tt.Texts())
+	}
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
 	if s.ShowOCRPanel {
 		t.Fatal("Close OCR left the panel open")
+	}
+	if tt.HasText("OCR text") {
+		t.Fatalf("OCR panel content stayed after the slide-out; texts %q", tt.Texts())
 	}
 	// Escape closes the OCR panel too (the shortcut cascade).
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyO)

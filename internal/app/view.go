@@ -126,7 +126,11 @@ func (s *AppState) View(c *ui.Context) {
 			// Right utility panel: one slot, one mode. Find and OCR share
 			// this slot (never a third column beside the sidebar): each
 			// opener sets its own flag and clears the other, so the content
-			// is whichever mode is on, with one shared slide and width.
+			// is whichever mode is on, with one shared slide and width. The
+			// content follows RightMode rather than the flags: the openers
+			// set it and close paths leave it alone, so a panel closing
+			// mid-glide glides out as itself instead of the other panel
+			// flashing in its place.
 			wantRight := (s.ShowSearchPanel || s.ShowOCRPanel) && hasDoc
 			right := ui.Row(c.Key("search-slide")).Clip().FillHeight()
 			rightW := slidePanel(right, searchPanelWidth+1, wantRight, hasDoc)
@@ -134,7 +138,7 @@ func (s *AppState) View(c *ui.Context) {
 			right.Width(rightW).Children(func() {
 				if wantRight || rightMid {
 					ui.Divider(c) // │ between pages and the right panel
-					if s.ShowOCRPanel {
+					if s.RightMode == RightOCR {
 						ocrPanel(c, s) // issue 10: OCR text
 					} else {
 						searchPanel(c, s) // D: right-side search results
