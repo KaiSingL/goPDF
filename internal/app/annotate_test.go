@@ -51,13 +51,16 @@ type annotsListReply struct {
 	err    error
 }
 
-// TestAnnotToolbarGatedOnPermission: the annotation group builds for a
-// permissive document and not for one that denies PermAnnotate.
+// TestAnnotToolbarGatedOnPermission: the annotation toggle and bar build
+// for a permissive document and not for one that denies PermAnnotate.
 func TestAnnotToolbarGatedOnPermission(t *testing.T) {
 	s := reproState(t, 1)
 	tab := s.Active()
-	tt := ui.NewTester(toolbarView(s), 1200, 120)
+	tt := ui.NewTester(toolbarView(s), 1200, 160)
 
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatalf("permissive doc: Annotate toggle missing: %v", err)
+	}
 	for _, label := range []string{"Highlight", "Underline", "Strikeout"} {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("permissive doc: %s button missing: %v", label, err)
@@ -69,7 +72,7 @@ func TestAnnotToolbarGatedOnPermission(t *testing.T) {
 
 	tab.Permissions.Annotate = false // the open-time snapshot denies it
 	tt.Frame()
-	for _, label := range []string{"Highlight", "Underline", "Strikeout"} {
+	for _, label := range []string{"Annotate", "Highlight", "Underline", "Strikeout"} {
 		if err := tt.Click(label); err == nil {
 			t.Fatalf("denied doc: %s button still clickable", label)
 		}
@@ -81,8 +84,11 @@ func TestAnnotToolbarGatedOnPermission(t *testing.T) {
 func TestAnnotToolbarToggleArmsAndDisarms(t *testing.T) {
 	s := reproState(t, 1)
 	tab := s.Active()
-	tt := ui.NewTester(toolbarView(s), 1200, 120)
+	tt := ui.NewTester(toolbarView(s), 1200, 160)
 
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("Highlight"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,11 +119,11 @@ func TestMarkupFromSelection(t *testing.T) {
 	tab := s.Active()
 
 	// Arm through the binding (shortcuts.go), not the toolbar: covers
-	// the same path users reach with Ctrl+Shift+H.
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	// the same path users reach with Cmd/Ctrl+Shift+H.
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if tab.Annot.Tool != AnnotToolHighlight {
-		t.Fatalf("Ctrl+Shift+H did not arm the tool: %d", tab.Annot.Tool)
+		t.Fatalf("Cmd/Ctrl+Shift+H did not arm the tool: %d", tab.Annot.Tool)
 	}
 
 	// Drag around a known word, exactly like TestSelectionDragSelectsText.
@@ -164,7 +170,7 @@ func TestMarkupShortcutGatedOnPermission(t *testing.T) {
 	tab.Permissions.Annotate = false
 	tt := ui.NewTester(s.View, 1200, 800)
 
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if tab.Annot.Tool != AnnotToolNone {
 		t.Fatalf("binding armed a denied tab: %d", tab.Annot.Tool)
@@ -195,6 +201,9 @@ func TestNotePlacementFlow(t *testing.T) {
 	tab := s.Active()
 	pumpToPage0(t, tt)
 
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatalf("annotate toggle: %v", err)
+	}
 	if err := tt.Click("Sticky Note"); err != nil {
 		t.Fatalf("note button: %v", err)
 	}
@@ -267,6 +276,9 @@ func TestSquareDragFlow(t *testing.T) {
 	tab := s.Active()
 	pumpToPage0(t, tt)
 
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatalf("annotate toggle: %v", err)
+	}
 	if err := tt.Click("Square"); err != nil {
 		t.Fatalf("square button: %v", err)
 	}

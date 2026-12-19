@@ -79,7 +79,8 @@ type thumbBitmap struct {
 func sidebar(c *ui.Context, s *AppState) {
 	th := c.Theme()
 	pruneChromeState(s)
-	ui.Column(c).Width(SidebarWidth).FillHeight().Gap(th.Space(1)).Padding(th.Space(1), 0, 0, 0).Children(func() {
+	ui.Column(c).Width(SidebarWidth).FillHeight().Gap(th.Space(1.5)).
+		Padding(th.Space(1.5), th.Space(1.5), 0, th.Space(1.5)).Children(func() {
 		sidebarSwitch(c, s)
 		t := s.Active()
 		if t == nil {
@@ -326,7 +327,9 @@ func thumbDrop(k thumbKey) {
 func outlinePanel(c *ui.Context, t *Tab) {
 	th := c.Theme()
 	if len(t.Outline) == 0 {
-		ui.Text(c, "No outline").TextColor(th.TextMuted).FontSize(13)
+		ui.Box(c).Padding(th.Space(2)).Children(func() {
+			ui.Text(c, "No outline").TextColor(th.TextMuted).FontSize(13)
+		})
 		return
 	}
 	current := currentOutlinePath(t)

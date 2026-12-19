@@ -107,6 +107,39 @@ func annotToolLabel(k AnnotToolKind) string {
 	return ""
 }
 
+// Hint returns a short instruction for the armed tool, shown in the
+// annotation bar and status bar so users know the next gesture.
+func (k AnnotToolKind) Hint() string {
+	switch k {
+	case AnnotToolHighlight:
+		return "Highlight: drag over text (Esc to cancel)"
+	case AnnotToolUnderline:
+		return "Underline: drag over text (Esc to cancel)"
+	case AnnotToolStrikeout:
+		return "Strikeout: drag over text (Esc to cancel)"
+	case AnnotToolNote:
+		return "Sticky note: click a page to place (Esc to cancel)"
+	case AnnotToolSquare:
+		return "Square: drag on a page to draw (Esc to cancel)"
+	}
+	return ""
+}
+
+// annotTypeName maps a MuPDF annotation subtype to a user-friendly title
+// for the annotation context panel.
+func annotTypeName(t fitz.AnnotType) string {
+	switch t {
+	case fitz.AnnotText:
+		return "Sticky Note"
+	case fitz.AnnotStrikeOut:
+		return "Strikeout"
+	case fitz.AnnotFreeText:
+		return "Text Note"
+	default:
+		return t.String()
+	}
+}
+
 // The markup styles (brief): highlight yellow 1/0.9/0.3 at opacity 0.5;
 // underline and strikeout black at full opacity. The square stroke is
 // the classic annotation red (a beta choice, the brief's to make): pages
@@ -159,11 +192,12 @@ type AnnotState struct {
 	listErrBackoff map[int]time.Time
 
 	// The context panel (click an existing annot): SelOpen drives the
-	// modal, the other fields identify the annot.
+	// modal, the other fields identify the annot and its optional text.
 	SelOpen bool
 	SelID   int
 	SelPage int
 	SelType string
+	SelText string
 
 	// Undo/redo (undo.go, issue 6): the per-tab annotation stacks, and
 	// the single-flight flag that holds undo/redo off while a mutation
@@ -174,7 +208,8 @@ type AnnotState struct {
 
 // ToggleAnnotTool arms k as the tab's pending tool, or disarms it when k
 // is already armed (the toolbar buttons and shortcuts toggle). Arming a
-// different kind replaces the armed one.
+// tool also opens the contextual annotation bar so the active state, hint,
+// and Undo/Redo stay visible.
 func (s *AppState) ToggleAnnotTool(t *Tab, k AnnotToolKind) {
 	if t == nil {
 		return
@@ -184,6 +219,25 @@ func (s *AppState) ToggleAnnotTool(t *Tab, k AnnotToolKind) {
 		return
 	}
 	t.Annot.Tool = k
+	if k != AnnotToolNone {
+		s.ShowAnnotBar = true
+	}
+}
+
+// ToggleAnnotBar toggles the contextual annotation bar. Closing the bar
+// also disarms any pending tool so the reader returns cleanly to reading.
+func (s *AppState) ToggleAnnotBar(t *Tab) {
+	if s.ShowAnnotBar || (t != nil && t.Annot.Tool != AnnotToolNone) {
+		s.ShowAnnotBar = false
+		if t != nil {
+			t.Annot.Tool = AnnotToolNone
+			t.Annot.SquareDrag = false
+		}
+		return
+	}
+	if t != nil && t.CanAnnotate() {
+		s.ShowAnnotBar = true
+	}
 }
 
 // annotDone is the shared mutation-callback hop every annotation creator
@@ -607,7 +661,8 @@ func (s *AppState) selectAnnot(t *Tab, page int, a *pdf.PageAnnot) {
 	t.Annot.SelOpen = true
 	t.Annot.SelID = a.ID
 	t.Annot.SelPage = page
-	t.Annot.SelType = a.Type.String()
+	t.Annot.SelType = annotTypeName(a.Type)
+	t.Annot.SelText = strings.TrimSpace(a.Contents)
 }
 
 // deleteSelectedAnnot removes the context panel's annot through the
@@ -671,6 +726,9 @@ func annotContextPanel(c *ui.Context, s *AppState, t *Tab) {
 		ui.Text(c, t.Annot.SelType).Bold().FontSize(th.FontSize * 1.15)
 		ui.Text(c, fmt.Sprintf("Page %d", t.Annot.SelPage+1)).
 			TextColor(th.TextMuted).FontSize(th.FontSize * 0.9).SingleLine()
+		if t.Annot.SelText != "" {
+			ui.Text(c, t.Annot.SelText).FontSize(th.FontSize)
+		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(th.Space(1)).Children(func() {
 			if ui.Button(c, "Delete").Clicked() {
 				s.deleteSelectedAnnot(t)
@@ -683,12 +741,10 @@ func annotContextPanel(c *ui.Context, s *AppState, t *Tab) {
 }
 
 // annotToolButton is one toolbar button of the annotation group. The
-// armed tool reads as the active tab does: an accent-tinted surface.
+// armed tool reads as active chrome does: accent-tinted surface and text.
 func annotToolButton(c *ui.Context, s *AppState, t *Tab, k AnnotToolKind, tip string, icon *ui.SVG) {
 	b := ui.Button(c, "").Label(annotToolLabel(k)).Tooltip(tip)
-	if t.Annot.Tool == k {
-		b.Background(accentTint(c.Theme()))
-	}
+	toolbarToggleStyle(b, c.Theme(), t.Annot.Tool == k)
 	b.Children(func() { ui.Icon(c, icon).FontSize(16) })
 	b.OnClick(func() { s.ToggleAnnotTool(t, k) })
 }

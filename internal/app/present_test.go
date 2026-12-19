@@ -27,7 +27,7 @@ func TestPresentationEnterExitRestores(t *testing.T) {
 
 	keyL := func() {
 		tt := ui.NewTester(s.View, 1200, 800)
-		tt.Key(ui.Ctrl, ui.KeyL)
+		tt.Key(ui.Cmd, ui.KeyL)
 	}
 	keyL()
 	if s.presentingTab() == nil {
@@ -177,7 +177,7 @@ func TestPresentationNumberJumpClamps(t *testing.T) {
 func TestPresentationGuardedWithoutDocument(t *testing.T) {
 	s := NewAppState()
 	tt := ui.NewTester(s.View, 1200, 800)
-	tt.Key(ui.Ctrl, ui.KeyL)
+	tt.Key(ui.Cmd, ui.KeyL)
 	if s.presentingTab() != nil {
 		t.Fatal("presentation started without a document")
 	}

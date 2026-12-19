@@ -209,6 +209,11 @@ type AppState struct {
 	// toolbar's page indicator opens it); gotoRow builds it.
 	ShowGoTo bool
 
+	// ShowAnnotBar toggles the contextual annotation bar below the main
+	// toolbar (toolbar.go). Arming any annotation tool also opens it so
+	// the active tool, guidance hint and Undo/Redo stay visible.
+	ShowAnnotBar bool
+
 	// PresentFullscreen records that ENTERING presentation mode put the
 	// window full screen, so EXIT takes it back out (present.go). That
 	// flag is the whole saved window state: mygo v0.6.4's
@@ -594,6 +599,11 @@ func (t *Tab) ZoomPercent() string {
 // RotateBy rotates the view 90° clockwise.
 func (t *Tab) RotateBy() {
 	t.Rotate = (t.Rotate + 90) % 360
+}
+
+// RotateCCW rotates the view 90° counterclockwise.
+func (t *Tab) RotateCCW() {
+	t.Rotate = (t.Rotate + 270) % 360
 }
 
 // SetCurrentPage updates the current page WITHOUT recording history — the

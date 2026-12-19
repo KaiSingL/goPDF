@@ -1,37 +1,50 @@
-// statusbar.go renders the bottom bar: the fit-mode and zoom readout on
-// the left, the theme switch and the autosaved indicator on the right
-// (spec §4's "Page X of Y" moved to the toolbar — its indicator opens
-// the go-to row under the toolbar, toolbar.go).
-//
-// The theme switch is a three-segment icon slider (system / light /
-// dark): a pill track whose knob slides to the chosen mode with a short
-// animation — the same idiom mygo's own Toggle paints its knob with (an
-// Animate value driving a rounded rect in Draw, under the icon children).
+// statusbar.go renders the bottom bar: live status / notices / active-tool
+// guidance on the left, the fit-mode + zoom (+ rotation) readout in the
+// center for open documents, and the three-mode theme slider on the right
+// (available in every state, including empty and launcher tabs).
 package app
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// statusBar renders the bottom bar; the empty state shows the app name.
+// statusNoticeRow renders s.StatusNotice with a subtle dismiss button so
+// transient errors and save notices do not linger indefinitely.
+func statusNoticeRow(c *ui.Context, th *ui.Theme, s *AppState) {
+	ui.Text(c, s.StatusNotice).TextColor(th.TextMuted).FontSize(12).SingleLine()
+	dismiss := ui.ButtonBase(c).Label("Dismiss notice").Tooltip("Dismiss notice").
+		Size(th.Space(4), th.Space(4)).Radius(th.Space(2)).
+		AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+	if dismiss.Hovered() {
+		dismiss.Background(th.SurfaceHover)
+	}
+	dismiss.Children(func() {
+		ui.Icon(c, chromeIcons.close).FontSize(10).TextColor(th.TextMuted)
+	})
+	dismiss.OnClick(func() { s.StatusNotice = "" })
+}
+
+// statusBar renders the bottom bar. Empty and launcher tabs show the app
+// name, any notice, and the theme switch; document tabs show truthful live
+// state (armed tool hint, notice, unsaved changes, or read-only), the
+// fit/zoom/rotation readout, and the theme switch.
 func statusBar(c *ui.Context, s *AppState) {
 	th := c.Theme()
 	t := s.Active()
-	// One compact line: a fixed height with symmetric vertical padding
-	// (PaddingY is included in Height, border-box style) so the controls
-	// center with visible space above and below.
+	hasDoc := t != nil && !(t.IsEmpty() && t.NumPages == 0)
+
 	ui.Row(c).Height(36).PaddingY(th.Space(1)).
 		PaddingX(th.Space(2)).Gap(th.Space(2)).AlignItems(ui.Center).Children(func() {
-		if t == nil {
+		if !hasDoc {
 			ui.Text(c, "GoPDF").TextColor(th.TextMuted).FontSize(12)
-			// The transient notice (password failures) shows with or
-			// without tabs; SingleLine keeps the bar one row tall.
 			if s.StatusNotice != "" {
-				ui.Text(c, s.StatusNotice).TextColor(th.TextMuted).
-					FontSize(12).SingleLine()
+				statusNoticeRow(c, th, s)
 			}
+			ui.Spacer(c)
+			themeSwitch(c)
 			return
 		}
 
@@ -39,20 +52,29 @@ func statusBar(c *ui.Context, s *AppState) {
 			ui.Textf(c, "f%d", debugFrame.Load()).FontSize(11).TextColor(th.TextMuted)
 		}
 
-		// The transient notice (password failures): muted, one line,
-		// cleared by the next successful open.
-		if s.StatusNotice != "" {
-			ui.Text(c, s.StatusNotice).TextColor(th.TextMuted).
+		switch {
+		case t.CanAnnotate() && t.Annot.Tool != AnnotToolNone:
+			ui.Text(c, t.Annot.Tool.Hint()).TextColor(accentTintText(th)).
+				FontSize(12).SingleLine()
+		case s.StatusNotice != "":
+			statusNoticeRow(c, th, s)
+		case t.Dirty:
+			ui.Text(c, "Unsaved changes").TextColor(accentTintText(th)).
+				FontSize(12).SingleLine()
+		case t.Doc != nil && !t.CanAnnotate():
+			ui.Text(c, "Read-only").TextColor(th.TextMuted).
 				FontSize(12).SingleLine()
 		}
 
 		ui.Spacer(c)
-		ui.Textf(c, "%s · %s", fitModeLabel(t.ZoomMode), t.ZoomPercent()).
-			FontSize(12).TextColor(th.TextMuted)
+		readout := fmt.Sprintf("%s · %s", fitModeLabel(t.ZoomMode), t.ZoomPercent())
+		if t.Rotate != 0 {
+			readout += fmt.Sprintf(" · %d°", t.Rotate)
+		}
+		ui.Text(c, readout).FontSize(12).TextColor(th.TextMuted)
 
 		ui.Spacer(c)
 		themeSwitch(c)
-		ui.Text(c, "Saved").FontSize(12).TextColor(th.TextMuted) // settings autosave (spec §4)
 	})
 }
 

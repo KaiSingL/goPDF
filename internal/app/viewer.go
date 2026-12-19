@@ -305,15 +305,24 @@ func viewerEmpty(c *ui.Context, s *AppState, t *Tab) {
 	e.Children(func() {
 		if t == nil || t.IsEmpty() { // launcher: drop hint + recents
 			ui.Text(c, "Drop a PDF anywhere").FontSize(24).Bold()
-			ui.Text(c, "or open one from the toolbar").TextColor(th.TextMuted)
+			ui.Textf(c, "Open a file, or press %s (%s for commands)",
+				shortcutLabel(ui.Cmd, "O"), shortcutLabel(ui.Cmd, "K")).
+				TextColor(th.TextMuted)
 			if ui.PrimaryButton(c, "Open PDF…").Clicked() {
 				openFilePicker()
 			}
 			if len(s.Recents) > 0 {
 				ui.Text(c, "Recent documents").TextColor(th.TextMuted).FontSize(12)
-				ui.Row(c).Gap(th.Space(3)).Children(func() {
-					for _, p := range s.Recents[:min(len(s.Recents), 8)] {
-						recentCard(c, th, p)
+				shown := s.Recents[:min(len(s.Recents), 8)]
+				const perRow = 4
+				ui.Column(c).AlignItems(ui.Center).Gap(th.Space(2)).Children(func() {
+					for i := 0; i < len(shown); i += perRow {
+						rowItems := shown[i:min(i+perRow, len(shown))]
+						ui.Row(c).Gap(th.Space(3)).Children(func() {
+							for _, p := range rowItems {
+								recentCard(c, th, p)
+							}
+						})
 					}
 				})
 			}
@@ -398,13 +407,17 @@ var (
 // (selection.go), and the input handler — a left-drag selects text,
 // zoom gestures pass through to the viewer's with the anchor re-based.
 func buildPage(c *ui.Context, s *AppState, t *Tab, i int, box pageBox, g geom, renderZ, z float64) {
+	cursor := ui.CursorText
+	if t.CanAnnotate() && (t.Annot.Tool == AnnotToolNote || t.Annot.Tool == AnnotToolSquare) {
+		cursor = ui.CursorCrosshair
+	}
 	c.Key(fmt.Sprintf("gopdf-page-%d", i))
 	e := ui.Box(c).Size(box.w, box.h).Shrink(0).
 		Background(pageWhite).
 		Radius(pageRadius).
 		Shadow(0, 6, 24, 0, pageShadow).
 		Clip().
-		Cursor(ui.CursorText).
+		Cursor(cursor).
 		HandleInput(func(ev ui.InputEvent) bool { return pageBoxInput(s, t, g, i, ev) })
 
 	// Highlights are computed at build time (plain data) and painted in

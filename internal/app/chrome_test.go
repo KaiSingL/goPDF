@@ -165,7 +165,8 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("after Forward: page %d, want 3", tab.CurPage)
 	}
 
-	// Zoom in steps and switches to custom; the percent resets to 100%.
+	// Zoom in steps and switches to custom; the percent button opens the
+	// zoom preset/fit menu where Actual Size (100%) resets to 1.0.
 	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +174,9 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("after Zoom in: mode %d zoom %v", tab.ZoomMode, tab.Zoom)
 	}
 	if err := tt.Click("120%"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Actual Size (100%)"); err != nil {
 		t.Fatal(err)
 	}
 	if tab.Zoom != 1.0 {
@@ -186,8 +190,8 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 	}
 
 	// Reload left the bar: the icon button is gone, and Reload Document
-	// now lives as the more menu's first item. It clears the image cache
-	// and bumps the generation.
+	// lives in the more menu. It clears the image cache and bumps the
+	// generation.
 	if err := tt.Click("Reload"); err == nil {
 		t.Error("the toolbar still builds a Reload button")
 	}
@@ -202,7 +206,7 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("ReloadGen = %d, want %d", tab.ReloadGen, gen+1)
 	}
 
-	// The segmented fit control writes ZoomMode.
+	// The fit-mode icon toggle writes ZoomMode directly.
 	if err := tt.Click("Fit Page"); err != nil {
 		t.Fatal(err)
 	}

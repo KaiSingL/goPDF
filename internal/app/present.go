@@ -265,7 +265,7 @@ func presentShortcuts(c *ui.Context, s *AppState) {
 
 	// Exit: Esc, or the chord that entered.
 	c.OnShortcut(0, ui.KeyEscape, func() { s.StopPresenting() })
-	c.OnShortcut(ui.Ctrl, ui.KeyL, func() { s.StopPresenting() })
+	c.OnShortcut(ui.Cmd, ui.KeyL, func() { s.StopPresenting() })
 
 	// Forward: Right, PageDown, Space, Enter (Enter with a typed number
 	// jumps instead, below). Back: Left, PageUp, Shift+Space,

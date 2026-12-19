@@ -1,26 +1,24 @@
-// toolbar.go renders the second bar in four sections, separated by thin
-// dividers:
+// toolbar.go renders the document toolbar in calm, logical groups plus a
+// contextual annotation bar when annotating:
 //
-//	[sidebar | back | forward] │ [zoom − 100% + | fit segmented] │
-//	[prev page | n / N | next page] ⟨spacer⟩ [search | share | print | more]
+//	Main bar:
+//	  [sidebar] | [back ← | forward → | prev ‹ | n / N | next ›] |
+//	  [zoom - | 100% ▾ | zoom + | fit width | fit page] <spacer>
+//	  [annotate | save] | [search | print | more]
 //
-// plus the annotation group (annotate.go's tools and undo.go's
-// undo/redo) behind the annotate permission. The page indicator is a
-// button: it opens the "Go to page" row that appears directly under the
-// toolbar (gotoRow, below) — the inline page field left the status bar
-// for here. Comment stays out of v1 (spec §2) and its dead disabled
-// button with it.
+//	Contextual annotation bar (when ShowAnnotBar is active and permitted):
+//	  [highlight | underline | strikeout] | [note | square] |
+//	  [undo | redo] <spacer> [active-tool hint] [Done]
 //
-// API notes (verified against mygo v0.6.4 source):
-//   - ui.Toolbar lays its controls out flat-until-hovered, moves overflow
-//     into an end menu, and is a focus group — use it as the container.
-//   - Segmented writes its choice through the bound *int at construction,
-//     so binding it to (*int)(&t.ZoomMode) applies fit-mode changes
-//     directly to the model (bound values before OnClick — skill rule).
+// Keeping the 7 annotation/undo controls in a dedicated second row keeps
+// the main reading bar compact (~670 DIPs) so every primary control stays
+// flat even at the 800-DIP minimum window width. The page indicator opens
+// the anchored "Go to page" popover (gotoField, below).
 package app
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -28,150 +26,260 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolbar renders the second bar for the active document tab and returns
+// zoomPresets are the fixed zoom stops offered by the toolbar's zoom menu.
+var zoomPresets = []float64{0.50, 0.75, 1.00, 1.25, 1.50, 2.00, 3.00}
+
+// toolbarToggleStyle highlights an active/toggled toolbar button using the
+// app's accessible accent tint and foreground color.
+func toolbarToggleStyle(b ui.Element, th *ui.Theme, active bool) {
+	if active {
+		b.Background(accentTint(th)).TextColor(accentTintText(th))
+	}
+}
+
+// toolbar renders the document toolbar (and, when open, the contextual
+// annotation bar underneath it) for the active document tab and returns
 // the page indicator (the go-to popover anchors to it). Launcher tabs
-// (no document) render nothing — they show the launcher page, the same
-// chrome as the initial no-tabs state.
+// (no document) render nothing, matching the initial no-tabs state.
 func toolbar(c *ui.Context, s *AppState) ui.Element {
 	t := s.Active()
 	if t == nil || t.IsEmpty() {
 		return ui.Element{}
 	}
+	th := c.Theme()
 	var indicator ui.Element // returned: the go-to popover anchors to it
-	ui.Toolbar(c, func() {
-		// Section 1 — document navigation: the sidebar toggle (spec §4
-		// update) and the per-tab history.
-		panel := ui.Button(c, "").Label("Toggle sidebar").Tooltip("Toggle sidebar")
-		panel.Children(func() { ui.Icon(c, chromeIcons.panel).FontSize(16) })
-		panel.OnClick(func() { s.ToggleSidebar() })
 
-		back := ui.Button(c, "").Label("Back").Tooltip("Go back").
-			Disabled(len(t.History) == 0)
-		back.Children(func() { ui.Icon(c, chromeIcons.back).FontSize(16) })
-		back.OnClick(func() { t.Back() }) // the viewer scrolls itself
+	ui.Column(c).FillWidth().Children(func() {
+		ui.Toolbar(c, func() {
+			// Group 1: sidebar toggle (spatially aligned over the left sidebar).
+			panel := ui.Button(c, "").Label("Toggle sidebar").
+				Tooltip("Toggle sidebar (" + shortcutLabel(ui.Cmd, "B") + ")")
+			toolbarToggleStyle(panel, th, s.ShowSidebar)
+			panel.Children(func() { ui.Icon(c, chromeIcons.panel).FontSize(16) })
+			panel.OnClick(func() { s.ToggleSidebar() })
 
-		fwd := ui.Button(c, "").Label("Forward").Tooltip("Go forward").
-			Disabled(len(t.Future) == 0)
-		fwd.Children(func() { ui.Icon(c, chromeIcons.forward).FontSize(16) })
-		fwd.OnClick(func() { t.Forward() })
-
-		ui.Divider(c)
-
-		// Section 2 — zoom (spec §5: 25%–400%, stepping by ZoomStep). The
-		// − and + are icon buttons; the percent button resets to 100%
-		// (t.SetZoom(1)) and its label is the capped, on-screen zoom.
-		zout := ui.Button(c, "").Label("Zoom out").Tooltip("Zoom out")
-		zout.Children(func() { ui.Icon(c, chromeIcons.minus).FontSize(16) })
-		zout.OnClick(t.ZoomOut)
-
-		reset := ui.Button(c, t.ZoomPercent()).Label("Zoom level").Tooltip("Reset zoom to 100%")
-		reset.OnClick(func() { t.SetZoom(1) })
-
-		zin := ui.Button(c, "").Label("Zoom in").Tooltip("Zoom in")
-		zin.Children(func() { ui.Icon(c, chromeIcons.plus).FontSize(16) })
-		zin.OnClick(t.ZoomIn)
-
-		// Fit mode (spec §4). The bound write applies ZoomMode directly.
-		ui.Segmented(c, (*int)(&t.ZoomMode), "Fit Width", "Fit Page", "Custom")
-
-		ui.Divider(c)
-
-		// Section 3 — pages: page-turn buttons (the shortcuts.go helpers
-		// behind Page Up/Page Down and the arrow keys) around the page
-		// indicator, which opens the go-to row under this bar.
-		prev := ui.Button(c, "").Label("Previous page").Tooltip("Previous page (Page Up)").
-			Disabled(t.CurPage <= 0)
-		prev.Children(func() { ui.Icon(c, chromeIcons.chevLeft).FontSize(16) })
-		prev.OnClick(prevPage(s))
-
-		indicator = ui.Button(c, fmt.Sprintf("%d / %d", t.CurPage+1, t.NumPages)).
-			Label("Go to page").Tooltip("Go to page")
-		indicator.OnClick(func() { s.ToggleGoTo() })
-		next := ui.Button(c, "").Label("Next page").Tooltip("Next page (Page Down)").
-			Disabled(t.CurPage >= t.NumPages-1)
-		next.Children(func() { ui.Icon(c, chromeIcons.chevRight).FontSize(16) })
-		next.OnClick(nextPage(s))
-
-		// Section 3.5 — annotations (issue 3): visible only while the
-		// document permits them (Tab.CanAnnotate, the open-time
-		// permission snapshot from issue 2). The markup buttons arm a
-		// pending mode the next text selection consumes (annotate.go);
-		// the note takes the next click, the square the next drag.
-		if t.CanAnnotate() {
 			ui.Divider(c)
-			annotToolButton(c, s, t, AnnotToolHighlight,
-				"Highlight (Ctrl+Shift+H), then select text", chromeIcons.highlighter)
-			annotToolButton(c, s, t, AnnotToolUnderline,
-				"Underline (Ctrl+Shift+U), then select text", chromeIcons.underline)
-			annotToolButton(c, s, t, AnnotToolStrikeout,
-				"Strikeout (Ctrl+Shift+K), then select text", chromeIcons.strikeout)
-			ui.Divider(c)
-			annotToolButton(c, s, t, AnnotToolNote,
-				"Sticky note: click a page to place it", chromeIcons.note)
-			annotToolButton(c, s, t, AnnotToolSquare,
-				"Square: drag inside a page", chromeIcons.square)
-			// Undo/redo (undo.go, issue 6) close the annotation group:
-			// they undo its edits, nothing else. Disabled without a
-			// drainable stack or while a mutation is mid-flight; the
-			// keys (shortcuts.go) and the palette route through the
-			// same AppState.Undo/Redo.
-			ui.Divider(c)
-			undo := ui.Button(c, "").Label("Undo").Tooltip("Undo (Ctrl+Z)").
-				Disabled(!t.CanUndo())
-			undo.Children(func() { ui.Icon(c, chromeIcons.undo).FontSize(16) })
-			undo.OnClick(func() { s.Undo(t) })
 
-			redo := ui.Button(c, "").Label("Redo").Tooltip("Redo (Ctrl+Y, Ctrl+Shift+Z)").
-				Disabled(!t.CanRedo())
-			redo.Children(func() { ui.Icon(c, chromeIcons.redo).FontSize(16) })
-			redo.OnClick(func() { s.Redo(t) })
+			// Group 2: document navigation (history arrows + page turns + go-to).
+			back := ui.Button(c, "").Label("Back").
+				Tooltip("Back (" + shortcutLabel(ui.Alt, "Left") + ")").
+				Disabled(len(t.History) == 0)
+			back.Children(func() { ui.Icon(c, chromeIcons.back).FontSize(16) })
+			back.OnClick(func() { t.Back() })
+
+			fwd := ui.Button(c, "").Label("Forward").
+				Tooltip("Forward (" + shortcutLabel(ui.Alt, "Right") + ")").
+				Disabled(len(t.Future) == 0)
+			fwd.Children(func() { ui.Icon(c, chromeIcons.forward).FontSize(16) })
+			fwd.OnClick(func() { t.Forward() })
+
+			prev := ui.Button(c, "").Label("Previous page").
+				Tooltip("Previous page (Page Up)").
+				Disabled(t.CurPage <= 0)
+			prev.Children(func() { ui.Icon(c, chromeIcons.chevLeft).FontSize(16) })
+			prev.OnClick(prevPage(s))
+
+			indicator = ui.Button(c, fmt.Sprintf("%d / %d", t.CurPage+1, t.NumPages)).
+				Label("Go to page").
+				Tooltip("Go to page (" + shortcutLabel(ui.Cmd, "G") + ")")
+			toolbarToggleStyle(indicator, th, s.ShowGoTo)
+			indicator.OnClick(func() { s.ToggleGoTo() })
+
+			next := ui.Button(c, "").Label("Next page").
+				Tooltip("Next page (Page Down)").
+				Disabled(t.CurPage >= t.NumPages-1)
+			next.Children(func() { ui.Icon(c, chromeIcons.chevRight).FontSize(16) })
+			next.OnClick(nextPage(s))
+
+			ui.Divider(c)
+
+			// Group 3: view scale (zoom steppers, preset/fit menu, and direct
+			// one-click Fit Width / Fit Page toggles).
+			effZoom := t.Zoom
+			if t.Doc != nil {
+				effZoom = pageDipScale(t, t.CurPage, t.Zoom) / dipPerPt
+			}
+
+			zout := ui.Button(c, "").Label("Zoom out").
+				Tooltip("Zoom out (" + shortcutLabel(ui.Cmd, "-") + ")").
+				Disabled(effZoom <= MinZoom+0.005)
+			zout.Children(func() { ui.Icon(c, chromeIcons.minus).FontSize(16) })
+			zout.OnClick(t.ZoomOut)
+
+			zoomBtn := ui.Button(c, "").Label("Zoom level").
+				Tooltip("Zoom presets and fit modes")
+			zoomBtn.Children(func() {
+				ui.Text(c, t.ZoomPercent()).FontSize(12)
+				ui.Icon(c, chromeIcons.chevDown).FontSize(12)
+			})
+			zoomBtn.Menu(func(m *ui.Menu) {
+				if m.Item("Actual Size (100%)").Shortcut(ui.Cmd, ui.Key0).Chosen() {
+					t.SetZoom(1)
+				}
+				m.Separator()
+				for _, p := range zoomPresets {
+					label := fmt.Sprintf("%.0f%%", p*100)
+					chosen := t.ZoomMode == ZoomCustom && math.Abs(effZoom-p) < 0.015
+					if m.Item(label).Radio(chosen).Chosen() {
+						t.SetZoom(p)
+					}
+				}
+				m.Separator()
+				if m.Item("Fit Width").Radio(t.ZoomMode == ZoomFitWidth).Chosen() {
+					t.SetZoomMode(ZoomFitWidth)
+				}
+				if m.Item("Fit Page").Radio(t.ZoomMode == ZoomFitPage).Chosen() {
+					t.SetZoomMode(ZoomFitPage)
+				}
+			})
+
+			zin := ui.Button(c, "").Label("Zoom in").
+				Tooltip("Zoom in (" + shortcutLabel(ui.Cmd, "=") + ")").
+				Disabled(effZoom >= MaxZoom-0.005)
+			zin.Children(func() { ui.Icon(c, chromeIcons.plus).FontSize(16) })
+			zin.OnClick(t.ZoomIn)
+
+			fitW := ui.Button(c, "").Label("Fit Width").Tooltip("Fit width")
+			toolbarToggleStyle(fitW, th, t.ZoomMode == ZoomFitWidth)
+			fitW.Children(func() { ui.Icon(c, chromeIcons.fitWidth).FontSize(16) })
+			fitW.OnClick(func() { t.SetZoomMode(ZoomFitWidth) })
+
+			fitP := ui.Button(c, "").Label("Fit Page").Tooltip("Fit page")
+			toolbarToggleStyle(fitP, th, t.ZoomMode == ZoomFitPage)
+			fitP.Children(func() { ui.Icon(c, chromeIcons.fitPage).FontSize(16) })
+			fitP.OnClick(func() { t.SetZoomMode(ZoomFitPage) })
+
+			ui.Spacer(c)
+
+			// Group 4: annotation toggle and save (permission-gated).
+			if t.CanAnnotate() {
+				annot := ui.Button(c, "").Label("Annotate").
+					Tooltip("Annotation tools")
+				toolbarToggleStyle(annot, th, s.ShowAnnotBar || t.Annot.Tool != AnnotToolNone)
+				annot.Children(func() { ui.Icon(c, chromeIcons.highlighter).FontSize(16) })
+				annot.OnClick(func() { s.ToggleAnnotBar(t) })
+
+				save := ui.Button(c, "").Label("Save").
+					Tooltip("Save (" + shortcutLabel(ui.Cmd, "S") + ")").
+					Disabled(!t.Dirty)
+				toolbarToggleStyle(save, th, t.Dirty)
+				save.Children(func() { ui.Icon(c, chromeIcons.save).FontSize(16) })
+				save.OnClick(func() { s.saveTab(t) })
+
+				ui.Divider(c)
+			}
+
+			// Group 5: document actions (search, print, secondary actions menu).
+			search := ui.Button(c, "").Label("Search").
+				Tooltip("Find (" + shortcutLabel(ui.Cmd, "F") + ")")
+			toolbarToggleStyle(search, th, s.ShowSearchPanel)
+			search.Children(func() { ui.Icon(c, chromeIcons.search).FontSize(16) })
+			search.OnClick(func() {
+				if s.ShowSearchPanel {
+					s.ShowSearchPanel = false
+				} else {
+					s.openSearchPanel()
+				}
+			})
+
+			printTip := "Print (" + shortcutLabel(ui.Cmd, "P") + ")"
+			if !t.CanPrint() {
+				printTip = "Printing disabled by document"
+			}
+			printBtn := ui.Button(c, "").Label("Print").Tooltip(printTip).
+				Disabled(!t.CanPrint())
+			printBtn.Children(func() { ui.Icon(c, chromeIcons.printer).FontSize(16) })
+			printBtn.OnClick(PrintActive)
+
+			more := ui.Button(c, "").Label("More").Tooltip("More actions")
+			more.Children(func() { ui.Icon(c, chromeIcons.more).FontSize(18) })
+			more.Menu(func(m *ui.Menu) {
+				if m.Item("Rotate Clockwise").Shortcut(ui.Cmd, ui.KeyBracketRight).Chosen() {
+					t.RotateBy()
+				}
+				if m.Item("Rotate Counterclockwise").Shortcut(ui.Cmd, ui.KeyBracketLeft).Chosen() {
+					t.RotateCCW()
+				}
+				if m.Item("Presentation").Shortcut(ui.Cmd, ui.KeyL).Chosen() {
+					s.TogglePresenting()
+				}
+				m.Separator()
+				if m.Item("Save As…").Shortcut(ui.Cmd|ui.Shift, ui.KeyS).Chosen() {
+					s.saveActiveAs()
+				}
+				if m.Item("Reload Document").Shortcut(ui.Cmd, ui.KeyR).Chosen() {
+					t.Reload()
+				}
+				if m.Item("Document Properties").Shortcut(ui.Cmd, ui.KeyI).Chosen() {
+					s.ShowProperties = true
+				}
+				m.Separator()
+				if m.Item("Command Palette…").Shortcut(ui.Cmd, ui.KeyK).Chosen() {
+					s.ShowPalette = true
+				}
+			})
+		}).Label("Document")
+
+		// Contextual annotation bar: shown when the user toggles Annotate
+		// or arms an annotation tool via shortcut/menu/palette.
+		if t.CanAnnotate() && (s.ShowAnnotBar || t.Annot.Tool != AnnotToolNone) {
+			ui.Divider(c)
+			annotBar(c, s, t)
 		}
+	})
+	return indicator
+}
 
-		// The spacer absorbs the leftover width, keeping the right section
-		// flush right instead of everything piling onto the left (ui.Spacer
-		// is ui.Toolbar's own mechanism for this).
+// annotBar renders the contextual annotation sub-bar below the main
+// toolbar: markup tools, placement tools, undo/redo, active guidance hint,
+// and a Done button to dismiss the bar cleanly.
+func annotBar(c *ui.Context, s *AppState, t *Tab) {
+	th := c.Theme()
+	ui.Toolbar(c, func() {
+		annotToolButton(c, s, t, AnnotToolHighlight,
+			"Highlight ("+shortcutLabel(ui.Cmd|ui.Shift, "H")+"), then drag over text", chromeIcons.highlighter)
+		annotToolButton(c, s, t, AnnotToolUnderline,
+			"Underline ("+shortcutLabel(ui.Cmd|ui.Shift, "U")+"), then drag over text", chromeIcons.underline)
+		annotToolButton(c, s, t, AnnotToolStrikeout,
+			"Strikeout ("+shortcutLabel(ui.Cmd|ui.Shift, "K")+"), then drag over text", chromeIcons.strikeout)
+		ui.Divider(c)
+		annotToolButton(c, s, t, AnnotToolNote,
+			"Sticky Note: click a page to place it", chromeIcons.note)
+		annotToolButton(c, s, t, AnnotToolSquare,
+			"Square: drag on a page to draw", chromeIcons.square)
+		ui.Divider(c)
+		undo := ui.Button(c, "").Label("Undo").
+			Tooltip("Undo (" + shortcutLabel(ui.Cmd, "Z") + ")").
+			Disabled(!t.CanUndo())
+		undo.Children(func() { ui.Icon(c, chromeIcons.undo).FontSize(16) })
+		undo.OnClick(func() { s.Undo(t) })
+
+		redo := ui.Button(c, "").Label("Redo").
+			Tooltip("Redo (" + shortcutLabel(ui.Cmd, "Y") + ")").
+			Disabled(!t.CanRedo())
+		redo.Children(func() { ui.Icon(c, chromeIcons.redo).FontSize(16) })
+		redo.OnClick(func() { s.Redo(t) })
+
 		ui.Spacer(c)
 
-		// Section 4 — flush right: save (save.go; OFF for documents that
-		// cannot mutate — a denied-annotate doc can never become dirty),
-		// search (it toggles the right-side results panel,
-		// searchpanel.go), print (the same PrintActive as the shortcut
-		// and the File menu) and the more menu. Share and comment are v1
-		// non-goals (spec §2), and permanently disabled buttons are
-		// noise, not promises — they stay out.
-		if t.CanAnnotate() {
-			save := ui.Button(c, "").Label("Save").Tooltip("Save (" + modKey + "S)").
-				Disabled(!t.Dirty)
-			save.Children(func() { ui.Icon(c, chromeIcons.save).FontSize(16) })
-			save.OnClick(func() { s.saveTab(t) })
+		hint := t.Annot.Tool.Hint()
+		if hint == "" {
+			hint = "Choose a tool to annotate"
+		}
+		hintText := ui.Text(c, hint).FontSize(12).SingleLine()
+		if t.Annot.Tool != AnnotToolNone {
+			hintText.TextColor(accentTintText(th))
+		} else {
+			hintText.TextColor(th.TextMuted)
 		}
 
-		search := ui.Button(c, "").Label("Search").Tooltip("Search (" + modKey + "F)")
-		search.Children(func() { ui.Icon(c, chromeIcons.search).FontSize(16) })
-		search.OnClick(func() { s.ShowSearchPanel = !s.ShowSearchPanel })
-
-		print := ui.Button(c, "").Label("Print").Tooltip("Print (" + modKey + "P)")
-		print.Children(func() { ui.Icon(c, chromeIcons.printer).FontSize(16) })
-		print.OnClick(PrintActive)
-
-		more := ui.Button(c, "").Label("More").Tooltip("More actions")
-		more.Children(func() { ui.Icon(c, chromeIcons.more).FontSize(18) })
-		more.Menu(func(m *ui.Menu) {
-			// Reload lives here now (it left the bar to the more menu):
-			// first item, ahead of the rarer actions.
-			if m.Item("Reload Document").Chosen() {
-				t.Reload()
-			}
-			if m.Item("Rotate Clockwise").Chosen() {
-				t.RotateBy()
-			}
-			m.Separator()
-			if m.Item("Command Palette…").Chosen() {
-				s.ShowPalette = true
-			}
+		done := ui.Button(c, "Done").Label("Done annotating").Tooltip("Hide annotation bar")
+		done.OnClick(func() {
+			s.ShowAnnotBar = false
+			t.Annot.Tool = AnnotToolNone
+			t.Annot.SquareDrag = false
 		})
-	}).Label("Document")
-	return indicator
+	}).Label("Annotations")
 }
 
 // goToFocusSeq numbers GoTo focus requests so every open is a fresh,

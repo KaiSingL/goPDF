@@ -50,8 +50,8 @@ func SetAppIcon(bm *ui.Bitmap) { appIcon = bm }
 var mergedTabBand = runtime.GOOS == "darwin"
 
 // inlineTitleBar renders the Windows title bar row: the app icon (when
-// set), then the inline menus. The row is the drag handle everywhere
-// except over its menu buttons.
+// set), then the inline menus (File, Edit, View, Go, Tools, Help). The
+// row is the drag handle everywhere except over its menu buttons.
 func inlineTitleBar(c *ui.Context, s *AppState) {
 	th := c.Theme()
 	// The row fills the title-bar band and clears the window buttons on
@@ -69,8 +69,10 @@ func inlineTitleBar(c *ui.Context, s *AppState) {
 				ui.Image(c, appIcon).Size(18, 18)
 			}
 			titleFileMenu(c, s)
+			titleEditMenu(c, s)
 			titleViewMenu(c, s)
 			titleGoMenu(c, s)
+			titleToolsMenu(c, s)
 			titleHelpMenu(c, s)
 		})
 }
@@ -93,94 +95,239 @@ func titleMenuButton(c *ui.Context, label string, build func(m *ui.Menu)) {
 	b.Menu(build)
 }
 
-// menuItem adds one item that runs fn when chosen.
-func menuItem(m *ui.Menu, label string, fn func()) {
-	if m.Item(label).Chosen() {
-		fn()
+// activeDoc returns the active tab when it holds an open document (not a
+// launcher tab), else nil.
+func activeDoc(s *AppState) *Tab {
+	if t := s.Active(); t != nil && !t.IsEmpty() {
+		return t
 	}
+	return nil
 }
 
-// withActiveTab guards a menu action on the active tab, as the native
-// menu's withActive did: no tab (or a launcher tab) and it is a no-op.
-func withActiveTab(s *AppState, fn func(t *Tab)) func() {
-	return func() {
-		if t := s.Active(); t != nil {
-			fn(t)
-		}
-	}
-}
-
-// titleFileMenu is the File menu: opening and printing, the document
-// properties dialog, tab handling, quit — the native menu bar's items,
-// with the same actions. Opening a recent goes through OpenPath, the one
-// entry point that opens documents.
+// titleFileMenu is the File menu: opening, tabs, saving, reloading,
+// printing, properties and quit. Document actions disable honestly when
+// no document is open (or when printing is denied).
 func titleFileMenu(c *ui.Context, s *AppState) {
 	titleMenuButton(c, "File", func(m *ui.Menu) {
-		menuItem(m, "Open…", OpenFilePicker)
-		// Recent documents, newest first (state.addRecent). The native
-		// menu let mygo fill its RoleOpenRecent itself; here the submenu
-		// reads s.Recents, which OpenPath keeps current.
+		doc := activeDoc(s)
+		if m.Item("Open…").Shortcut(ui.Cmd, ui.KeyO).Chosen() {
+			OpenFilePicker()
+		}
 		m.Submenu("Open Recent", func(m *ui.Menu) {
 			if len(s.Recents) == 0 {
 				m.Item("No Recent Documents").Disabled(true)
 				return
 			}
 			for _, p := range s.Recents {
-				menuItem(m, filepath.Base(p), func() { OpenPath(p) })
+				path := p
+				if m.Item(filepath.Base(path)).Tooltip(path).Chosen() {
+					OpenPath(path)
+				}
 			}
 		})
 		m.Separator()
-		// Saving (save.go, issue 3): Save is disabled on clean documents
-		// (plain reads never touch the file); Save As always available
-		// for an open document.
-		saveIt := m.Item("Save").Disabled(s.Active() == nil || !s.Active().Dirty)
-		if saveIt.Chosen() {
-			if t := s.Active(); t != nil {
-				s.saveTab(t)
-			}
+		if m.Item("New Tab").Shortcut(ui.Cmd, ui.KeyT).Chosen() {
+			s.NewEmptyTab()
 		}
-		menuItem(m, "Save As…", func() { s.saveActiveAs() })
+		if m.Item("Reopen Closed Tab").Shortcut(ui.Cmd|ui.Shift, ui.KeyT).
+			Disabled(len(s.ClosedPaths) == 0).Chosen() {
+			s.ReopenClosedTab()
+		}
+		if m.Item("Close Tab").Shortcut(ui.Cmd, ui.KeyW).
+			Disabled(s.Active() == nil).Chosen() {
+			s.CloseActiveTab()
+		}
 		m.Separator()
-		menuItem(m, "Print…", PrintActive)
-		menuItem(m, "Document Properties", func() {
-			s.ShowProperties = s.Active() != nil
-		})
+		if m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).
+			Disabled(doc == nil || !doc.Dirty).Chosen() {
+			s.saveTab(doc)
+		}
+		if m.Item("Save As…").Shortcut(ui.Cmd|ui.Shift, ui.KeyS).
+			Disabled(doc == nil).Chosen() {
+			s.saveActiveAs()
+		}
 		m.Separator()
-		menuItem(m, "Reopen Closed Tab", func() { s.ReopenClosedTab() })
-		menuItem(m, "Close Tab", func() { s.CloseActiveTab() })
+		if m.Item("Reload Document").Shortcut(ui.Cmd, ui.KeyR).
+			Disabled(doc == nil).Chosen() {
+			doc.Reload()
+		}
+		if m.Item("Print…").Shortcut(ui.Cmd, ui.KeyP).
+			Disabled(doc == nil || !doc.CanPrint()).Chosen() {
+			PrintActive()
+		}
+		if m.Item("Document Properties").Shortcut(ui.Cmd, ui.KeyI).
+			Disabled(doc == nil).Chosen() {
+			s.ShowProperties = true
+		}
 		m.Separator()
-		menuItem(m, "Quit", mygo.App.Quit)
+		if m.Item("Quit").Chosen() {
+			mygo.App.Quit()
+		}
 	})
 }
 
-// titleViewMenu is the View menu: zoom and fit (the zoom actions are the
-// shortcut helpers of shortcuts.go — the same guarded closures), rotate,
-// the sidebar, and the Theme submenu (one checked item per mode, the
-// check marking the current ThemeMode, a choice applying it through
-// SetThemeMode). Zoom and fit need a document; without one the guard is
-// a no-op, as it was for the native menu.
+// titleEditMenu is the Edit menu: annotation undo/redo, clipboard copy of
+// the viewer selection, and in-document search controls.
+func titleEditMenu(c *ui.Context, s *AppState) {
+	titleMenuButton(c, "Edit", func(m *ui.Menu) {
+		doc := activeDoc(s)
+		if m.Item("Undo").Shortcut(ui.Cmd, ui.KeyZ).
+			Disabled(doc == nil || !doc.CanUndo()).Chosen() {
+			s.Undo(doc)
+		}
+		if m.Item("Redo").Shortcut(ui.Cmd, ui.KeyY).
+			Disabled(doc == nil || !doc.CanRedo()).Chosen() {
+			s.Redo(doc)
+		}
+		m.Separator()
+		canCopy := doc != nil && doc.SelectionText() != ""
+		if m.Item("Copy").Shortcut(ui.Cmd, ui.KeyC).Disabled(!canCopy).Chosen() {
+			c.WriteClipboard(doc.SelectionText())
+		}
+		m.Separator()
+		if m.Item("Find…").Shortcut(ui.Cmd, ui.KeyF).Disabled(doc == nil).Chosen() {
+			s.openSearchPanel()
+		}
+		hasHits := doc != nil && len(doc.Search.Hits) > 0
+		if m.Item("Find Next").Shortcut(0, ui.KeyF3).Disabled(!hasHits).Chosen() {
+			s.StepSearch(doc, +1)
+		}
+		if m.Item("Find Previous").Shortcut(ui.Shift, ui.KeyF3).Disabled(!hasHits).Chosen() {
+			s.StepSearch(doc, -1)
+		}
+	})
+}
+
+// titleViewMenu is the View menu: zoom, fit modes, rotation, presentation,
+// sidebar visibility and the Theme submenu (Follow System, Light, Dark).
 func titleViewMenu(c *ui.Context, s *AppState) {
 	titleMenuButton(c, "View", func(m *ui.Menu) {
-		menuItem(m, "Zoom In", zoomIn(s))
-		menuItem(m, "Zoom Out", zoomOut(s))
-		menuItem(m, "Actual Size (100%)", zoomReset(s))
+		doc := activeDoc(s)
+		effZoom := 1.0
+		if doc != nil {
+			effZoom = pageDipScale(doc, doc.CurPage, doc.Zoom) / dipPerPt
+		}
+		if m.Item("Zoom In").Shortcut(ui.Cmd, ui.KeyEqual).
+			Disabled(doc == nil || effZoom >= MaxZoom-0.005).Chosen() {
+			doc.ZoomIn()
+		}
+		if m.Item("Zoom Out").Shortcut(ui.Cmd, ui.KeyMinus).
+			Disabled(doc == nil || effZoom <= MinZoom+0.005).Chosen() {
+			doc.ZoomOut()
+		}
+		if m.Item("Actual Size (100%)").Shortcut(ui.Cmd, ui.Key0).
+			Disabled(doc == nil).Chosen() {
+			doc.SetZoom(1)
+		}
 		m.Separator()
-		menuItem(m, "Fit Width", withActiveTab(s, func(t *Tab) { t.SetZoomMode(ZoomFitWidth) }))
-		menuItem(m, "Fit Page", withActiveTab(s, func(t *Tab) { t.SetZoomMode(ZoomFitPage) }))
-		menuItem(m, "Rotate Clockwise", withActiveTab(s, func(t *Tab) { t.RotateBy() }))
+		if m.Item("Fit Width").Radio(doc != nil && doc.ZoomMode == ZoomFitWidth).
+			Disabled(doc == nil).Chosen() {
+			doc.SetZoomMode(ZoomFitWidth)
+		}
+		if m.Item("Fit Page").Radio(doc != nil && doc.ZoomMode == ZoomFitPage).
+			Disabled(doc == nil).Chosen() {
+			doc.SetZoomMode(ZoomFitPage)
+		}
 		m.Separator()
-		menuItem(m, "Presentation", s.TogglePresenting)
-		menuItem(m, "Toggle Sidebar", func() { s.ToggleSidebar() })
+		if m.Item("Rotate Clockwise").Shortcut(ui.Cmd, ui.KeyBracketRight).
+			Disabled(doc == nil).Chosen() {
+			doc.RotateBy()
+		}
+		if m.Item("Rotate Counterclockwise").Shortcut(ui.Cmd, ui.KeyBracketLeft).
+			Disabled(doc == nil).Chosen() {
+			doc.RotateCCW()
+		}
+		m.Separator()
+		if m.Item("Presentation").Shortcut(ui.Cmd, ui.KeyL).
+			Disabled(doc == nil).Chosen() {
+			s.TogglePresenting()
+		}
+		if m.Item("Toggle Sidebar").Shortcut(ui.Cmd, ui.KeyB).
+			Checked(s.ShowSidebar).Chosen() {
+			s.ToggleSidebar()
+		}
+		m.Separator()
 		m.Submenu("Theme", func(m *ui.Menu) {
 			themeItem := func(label, mode string) {
-				if m.Item(label).Checked(ThemeMode == mode).Chosen() {
+				if m.Item(label).Radio(NormalizeThemeMode(ThemeMode) == mode).Chosen() {
 					SetThemeMode(mode)
 				}
 			}
 			themeItem("Follow System", "auto")
-			themeItem("Dark", "dark")
 			themeItem("Light", "light")
+			themeItem("Dark", "dark")
 		})
+	})
+}
+
+// titleGoMenu is the Go menu: page navigation, go-to popover, and per-tab
+// history back/forward.
+func titleGoMenu(c *ui.Context, s *AppState) {
+	titleMenuButton(c, "Go", func(m *ui.Menu) {
+		doc := activeDoc(s)
+		atFirst := doc == nil || doc.CurPage <= 0
+		atLast := doc == nil || doc.CurPage >= doc.NumPages-1
+		if m.Item("Previous Page").Shortcut(0, ui.KeyPageUp).Disabled(atFirst).Chosen() {
+			doc.Navigate(doc.CurPage-1, 0)
+		}
+		if m.Item("Next Page").Shortcut(0, ui.KeyPageDown).Disabled(atLast).Chosen() {
+			doc.Navigate(doc.CurPage+1, 0)
+		}
+		if m.Item("First Page").Shortcut(0, ui.KeyHome).Disabled(atFirst).Chosen() {
+			doc.Navigate(0, 0)
+		}
+		if m.Item("Last Page").Shortcut(0, ui.KeyEnd).Disabled(atLast).Chosen() {
+			doc.Navigate(doc.NumPages-1, 0)
+		}
+		if m.Item("Go to Page…").Shortcut(ui.Cmd, ui.KeyG).Disabled(doc == nil).Chosen() {
+			s.ToggleGoTo()
+		}
+		m.Separator()
+		if m.Item("Back").Shortcut(ui.Alt, ui.KeyLeft).
+			Disabled(doc == nil || len(doc.History) == 0).Chosen() {
+			doc.Back()
+		}
+		if m.Item("Forward").Shortcut(ui.Alt, ui.KeyRight).
+			Disabled(doc == nil || len(doc.Future) == 0).Chosen() {
+			doc.Forward()
+		}
+	})
+}
+
+// titleToolsMenu is the Tools menu: annotation tools, the annotation bar
+// toggle, the natural home for future page/document actions (such as OCR),
+// and the Command Palette.
+func titleToolsMenu(c *ui.Context, s *AppState) {
+	titleMenuButton(c, "Tools", func(m *ui.Menu) {
+		doc := activeDoc(s)
+		canAnnot := doc != nil && doc.CanAnnotate()
+		toolItem := func(k AnnotToolKind, mods ui.Modifiers, key ui.Key) {
+			it := m.Item(annotToolLabel(k)).
+				Checked(canAnnot && doc.Annot.Tool == k).
+				Disabled(!canAnnot)
+			if key != 0 {
+				it.Shortcut(mods, key)
+			}
+			if it.Chosen() {
+				s.ToggleAnnotTool(doc, k)
+			}
+		}
+		toolItem(AnnotToolHighlight, ui.Cmd|ui.Shift, ui.KeyH)
+		toolItem(AnnotToolUnderline, ui.Cmd|ui.Shift, ui.KeyU)
+		toolItem(AnnotToolStrikeout, ui.Cmd|ui.Shift, ui.KeyK)
+		m.Separator()
+		toolItem(AnnotToolNote, 0, 0)
+		toolItem(AnnotToolSquare, 0, 0)
+		m.Separator()
+		if m.Item("Annotation Bar").
+			Checked(canAnnot && (s.ShowAnnotBar || doc.Annot.Tool != AnnotToolNone)).
+			Disabled(!canAnnot).Chosen() {
+			s.ToggleAnnotBar(doc)
+		}
+		m.Separator()
+		if m.Item("Command Palette…").Shortcut(ui.Cmd, ui.KeyK).Chosen() {
+			s.ShowPalette = true
+		}
 	})
 }
 
@@ -188,21 +335,11 @@ func titleViewMenu(c *ui.Context, s *AppState) {
 // About dialog with the running version. Both work with no document.
 func titleHelpMenu(c *ui.Context, s *AppState) {
 	titleMenuButton(c, "Help", func(m *ui.Menu) {
-		menuItem(m, "Check for Updates…", CheckForUpdates)
-		menuItem(m, "About GoPDF", ShowAbout)
-	})
-}
-
-// titleGoMenu is the Go menu: page turns and jumps (the shortcut helpers),
-// then per-tab history.
-func titleGoMenu(c *ui.Context, s *AppState) {
-	titleMenuButton(c, "Go", func(m *ui.Menu) {
-		menuItem(m, "Next Page", nextPage(s))
-		menuItem(m, "Previous Page", prevPage(s))
-		menuItem(m, "First Page", firstPage(s))
-		menuItem(m, "Last Page", lastPage(s))
-		m.Separator()
-		menuItem(m, "Back", withActiveTab(s, func(t *Tab) { t.Back() }))
-		menuItem(m, "Forward", withActiveTab(s, func(t *Tab) { t.Forward() }))
+		if m.Item("Check for Updates…").Chosen() {
+			CheckForUpdates()
+		}
+		if m.Item("About GoPDF").Chosen() {
+			ShowAbout()
+		}
 	})
 }
