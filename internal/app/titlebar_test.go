@@ -39,7 +39,7 @@ func TestTitleBarComposition(t *testing.T) {
 	tt := ui.NewTester(titleView(s), 900, 48)
 	tt.SetTitleBar(winButtons)
 
-	for _, want := range []string{"File", "View", "Go"} {
+	for _, want := range []string{"File", "Edit", "View", "Go", "Tools", "Help"} {
 		if !tt.HasText(want) {
 			t.Errorf("title bar missing %q; texts %q", want, tt.Texts())
 		}
@@ -58,7 +58,7 @@ func TestTitleBarComposition(t *testing.T) {
 	SetAppIcon(bm)
 	t.Cleanup(func() { SetAppIcon(nil) })
 	tt.Frame()
-	for _, want := range []string{"File", "View", "Go"} {
+	for _, want := range []string{"File", "Edit", "View", "Go", "Tools", "Help"} {
 		if !tt.HasText(want) {
 			t.Errorf("icon pass lost %q; texts %q", want, tt.Texts())
 		}
@@ -66,7 +66,7 @@ func TestTitleBarComposition(t *testing.T) {
 }
 
 func TestTitleBarFileMenu(t *testing.T) {
-	s := chromeState(1)
+	s := reproState(t, 2)
 	// OS-native separators: the menu labels are filepath.Base of these, so
 	// backslash paths would not split on darwin and the items never match.
 	recents := t.TempDir()
@@ -74,20 +74,24 @@ func TestTitleBarFileMenu(t *testing.T) {
 	tt := ui.NewTester(titleView(s), 900, 48)
 	tt.SetTitleBar(winButtons)
 
-	// The File menu carries the native menu bar's items, separators
-	// included: Open, then Save/Save As (issue 3's save wiring), then
-	// print/properties, tab handling, quit.
+	// The File menu carries the coherent document/tab lifecycle items,
+	// separators included: Open/Recent, Tabs, Save/Save As, Reload/Print/
+	// Properties, Quit.
 	if err := tt.Click("File"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"Open…", "Open Recent", "-", "Save", "Save As…",
-		"-", "Print…", "Document Properties",
-		"-", "Reopen Closed Tab", "Close Tab", "-", "Quit"}
+	want := []string{
+		"Open…", "Open Recent", "-",
+		"New Tab", "Reopen Closed Tab", "Close Tab", "-",
+		"Save", "Save As…", "-",
+		"Reload Document", "Print…", "Document Properties", "-",
+		"Quit",
+	}
 	if got := tt.Menu(); !slices.Equal(got, want) {
 		t.Fatalf("File menu = %q, want %q", got, want)
 	}
 
-	// Document Properties opens the dialog for an active tab.
+	// Document Properties opens the dialog for an open document.
 	if err := tt.ChooseMenuItem("Document Properties"); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +122,7 @@ func TestTitleBarFileMenu(t *testing.T) {
 }
 
 func TestTitleBarViewMenu(t *testing.T) {
-	s := chromeState(1)
+	s := reproState(t, 2)
 	was := s.ShowSidebar
 	tt := ui.NewTester(titleView(s), 900, 48)
 	tt.SetTitleBar(winButtons)
@@ -127,7 +131,8 @@ func TestTitleBarViewMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"Zoom In", "Zoom Out", "Actual Size (100%)", "Fit Width",
-		"Fit Page", "Rotate Clockwise", "Toggle Sidebar", "Theme"} {
+		"Fit Page", "Rotate Clockwise", "Rotate Counterclockwise", "Presentation",
+		"Toggle Sidebar", "Theme"} {
 		if !slices.Contains(tt.Menu(), want) {
 			t.Errorf("View menu missing %q; items %q", want, tt.Menu())
 		}
@@ -141,16 +146,16 @@ func TestTitleBarViewMenu(t *testing.T) {
 }
 
 func TestTitleBarGoMenu(t *testing.T) {
-	s := chromeState(1)
-	tab := s.Tabs[0] // 5 pages, like every chromeState tab
+	s := reproState(t, 5)
+	tab := s.Active()
 	tt := ui.NewTester(titleView(s), 900, 48)
 	tt.SetTitleBar(winButtons)
 
 	if err := tt.Click("Go"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Next Page", "Previous Page", "First Page",
-		"Last Page", "Back", "Forward"} {
+	for _, want := range []string{"Previous Page", "Next Page", "First Page",
+		"Last Page", "Go to Page…", "Back", "Forward"} {
 		if !slices.Contains(tt.Menu(), want) {
 			t.Errorf("Go menu missing %q; items %q", want, tt.Menu())
 		}
@@ -173,14 +178,13 @@ func TestTitleBarGoMenu(t *testing.T) {
 		t.Fatalf("after First Page: CurPage = %d, want 0", tab.CurPage)
 	}
 
-	// Without an active tab the navigation items are no-ops, not panics
-	// (the withActive guard).
+	// Without an active tab, document navigation items are honestly disabled.
 	s.ActiveTab = -1
 	if err := tt.Click("Go"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Next Page"); err != nil {
-		t.Fatal(err)
+	if err := tt.ChooseMenuItem("Next Page"); err == nil {
+		t.Fatal("Next Page should be disabled when no document is active")
 	}
 	tt.CloseMenu()
 }
@@ -188,13 +192,13 @@ func TestTitleBarGoMenu(t *testing.T) {
 // TestTitleBarInRootView checks the composition order: the real root view
 // builds the title bar (its menus) before everything else. The Windows
 // composition is pinned on any OS; the macOS band has its own tests
-// (centered_titlebar_test.go).
+// (mac_tab_band_test.go).
 func TestTitleBarInRootView(t *testing.T) {
 	mergedTabBand = false
 	t.Cleanup(func() { mergedTabBand = runtime.GOOS == "darwin" })
 	s := chromeState(1)
 	tt := ui.NewTester(s.View, 1000, 700)
-	for _, want := range []string{"File", "View", "Go"} {
+	for _, want := range []string{"File", "Edit", "View", "Go", "Tools", "Help"} {
 		if !tt.HasText(want) {
 			t.Errorf("root view missing the title bar's %q menu; texts %q", want, tt.Texts())
 		}
