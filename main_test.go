@@ -96,10 +96,15 @@ func TestViewSmoke(t *testing.T) {
 	}
 	tt.Frame()
 
-	// Ctrl+F requests search focus (the toolbar's field takes it).
+	// Cmd/Ctrl+F with no document tab is a no-op: the search panel only
+	// exists around an open document (issue 11 chrome pass), so no panel
+	// flag and no focus token may be set here. The panel itself is
+	// covered by the internal/app Tester tests with a real document.
+	beforeFocus := app.SearchFocus
 	tt.Key(ui.Cmd, ui.KeyF)
-	if app.SearchFocus == "" {
-		t.Error("Cmd/Ctrl+F set no search focus token")
+	if app.SearchFocus != beforeFocus || state.ShowSearchPanel {
+		t.Errorf("Cmd/Ctrl+F with no document tab was not a no-op: token %q -> %q, panel %v",
+			beforeFocus, app.SearchFocus, state.ShowSearchPanel)
 	}
 
 	// With no tabs these must be no-ops, not panics.
