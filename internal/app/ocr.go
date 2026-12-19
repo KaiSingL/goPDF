@@ -62,10 +62,11 @@ func ocrDPI(pageW, pageHPt float64) int {
 // text for the session, and only a different page, an empty result or
 // an error runs again. The panel state goes Running for that page (a
 // fresh generation kills any job still in flight). Call from the UI
-// thread (the toolbar button, the palette command, the shortcut).
+// thread: the Tools menu, the toolbar More menu, the palette command,
+// Cmd/Ctrl+Shift+O.
 func (s *AppState) StartOCR(t *Tab) {
 	if t == nil || t.Doc == nil || t.NumPages == 0 {
-		return // nothing to recognize; the panel shows its idle state
+		return // nothing to recognize (launcher tab): silent no-op, like Ctrl+F
 	}
 	page := t.CurPage
 	s.ShowOCRPanel = true

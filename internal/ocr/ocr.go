@@ -20,7 +20,8 @@
 //
 //   - OcrEngine.MaxImageDimension caps the accepted image (4096 on the
 //     engines checked at hand; the app clamps the render to 2000 px on
-//     its longest side before calling, see ocrpanel.go).
+//     its longest side before calling: ocrDPI/ocrMaxPixels in
+//     internal/app/ocr.go).
 //   - The engine list follows the user profile's OCR language packs; a
 //     machine without any pack yields TryCreateFromUserProfileLanguages
 //     failing, which RecognizePNG reports as ErrUnsupported so the UI

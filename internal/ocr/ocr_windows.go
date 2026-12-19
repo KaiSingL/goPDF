@@ -98,5 +98,5 @@ func equalFold(a, b string) bool {
 }
 
 // Available reports whether the OS OCR engine can run: the probe's
-// memoized answer (the one-time 1x1 PNG recognize).
+// memoized answer (the one-time 4x4 PNG recognize).
 func Available() error { return probe() }

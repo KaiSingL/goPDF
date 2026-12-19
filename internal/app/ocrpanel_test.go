@@ -192,10 +192,12 @@ func TestOCRButtonRunsPanel(t *testing.T) {
 	}
 
 	// Closing and re-opening the panel keeps the text too (the state
-	// lives in the tab, not the panel).
+	// lives in the tab, not the panel). The mode is set alongside the
+	// flag so the direct toggle does not depend on the earlier opener.
 	s.ShowOCRPanel = false
 	tt.Frame()
 	tt.Frame()
+	s.RightMode = RightOCR
 	s.ShowOCRPanel = true
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)

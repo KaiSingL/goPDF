@@ -214,7 +214,7 @@ type AppState struct {
 
 	// RightMode is the right utility slot's mode (Find or OCR). Openers
 	// set it; close paths leave it alone, so the departing panel glides
-	// out as itself (see the RightMode declaration below).
+	// out as itself (see the RightMode declaration above).
 	RightMode RightMode
 
 	// ShowSearchPanel toggles the right-side in-document search results
