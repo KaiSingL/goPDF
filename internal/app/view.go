@@ -79,12 +79,14 @@ func (s *AppState) View(c *ui.Context) {
 		// the same chrome as the initial no-tabs state (tab strip, then
 		// straight to the launcher content). The go-to popover anchors to
 		// the toolbar's page indicator, so it builds only here, same frame.
-		indicator := toolbar(c, s) // C: back/forward, zoom, pages, search/print
+		indicator := toolbar(c, s) // C: sidebar, nav, zoom/fit, annotate/save, search/print/more
 		if s.ShowGoTo && indicator == (ui.Element{}) {
 			s.ShowGoTo = false // the tab went launcher (or away): the field goes
 		}
 		gotoField(c, s, indicator)
-		ui.Divider(c) // ─ under the toolbar
+		if indicator != (ui.Element{}) {
+			ui.Divider(c) // ─ under the toolbar (only when a toolbar built)
+		}
 
 		// Content: sidebar (C) beside the page area (B), which fills the
 		// rest, and — when toggled — the search results panel (D) on the
@@ -121,12 +123,11 @@ func (s *AppState) View(c *ui.Context) {
 
 			viewer(c, s) // B: the scrollable page area
 
-			// Right: search results, the same slide, around an open tab
-			// (a launcher tab keeps the panel available, as before).
-			hasTab := s.Active() != nil
-			wantSearch := s.ShowSearchPanel && hasTab
+			// Right: search results, the same slide, around an open document
+			// (matching the left sidebar: a launcher tab has nothing to search).
+			wantSearch := s.ShowSearchPanel && hasDoc
 			search := ui.Row(c.Key("search-slide")).Clip().FillHeight()
-			searchW := slidePanel(search, searchPanelWidth+1, wantSearch, hasTab)
+			searchW := slidePanel(search, searchPanelWidth+1, wantSearch, hasDoc)
 			searchMid := searchW > 0.5 && searchW < searchPanelWidth+1
 			search.Width(searchW).Children(func() {
 				if wantSearch || searchMid {

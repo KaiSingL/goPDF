@@ -398,13 +398,17 @@ var (
 // (selection.go), and the input handler — a left-drag selects text,
 // zoom gestures pass through to the viewer's with the anchor re-based.
 func buildPage(c *ui.Context, s *AppState, t *Tab, i int, box pageBox, g geom, renderZ, z float64) {
+	cursor := ui.CursorText
+	if t.CanAnnotate() && (t.Annot.Tool == AnnotToolNote || t.Annot.Tool == AnnotToolSquare) {
+		cursor = ui.CursorCrosshair
+	}
 	c.Key(fmt.Sprintf("gopdf-page-%d", i))
 	e := ui.Box(c).Size(box.w, box.h).Shrink(0).
 		Background(pageWhite).
 		Radius(pageRadius).
 		Shadow(0, 6, 24, 0, pageShadow).
 		Clip().
-		Cursor(ui.CursorText).
+		Cursor(cursor).
 		HandleInput(func(ev ui.InputEvent) bool { return pageBoxInput(s, t, g, i, ev) })
 
 	// Highlights are computed at build time (plain data) and painted in

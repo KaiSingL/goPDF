@@ -206,6 +206,9 @@ func TestUndoToolbarButton(t *testing.T) {
 	pumpToPage0(t, tt)
 
 	placeNote(t, tt, s, tab, "button undo")
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatalf("click Annotate: %v", err)
+	}
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatalf("click Undo: %v", err)
 	}
