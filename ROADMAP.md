@@ -116,5 +116,17 @@ module; core work is testable on any platform, UI work is Windows-only.
    arrive in-app. Dismissed-while-checking niceties (an automatic
    startup check behind a settings toggle) stay deferred.
 
+10. **OCR for scanned pages** - `feat/ocr`. Recognize the text of a
+    scanned (image-only) page through the OS OCR engine (Windows.Media.Ocr
+    on Windows), show the recognized text in a side panel with a copy
+    action, and make the action reachable from the command palette and the
+    chrome. See `.briefs/ocr.md` for the brief of record.
+11. **UI chrome coherence pass** - `feat/ui-polish`. Owner feedback: the
+    chrome is not logical enough and not user-friendly enough (button
+    placement, grouping, hierarchy, discoverability, cross-surface
+    consistency between toolbar, menus, status bar, panels and palette).
+    Design-led audit and restructure by the Neon design run; see
+    `.briefs/ui-polish-neon.md`.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 installer polish across more locales.
