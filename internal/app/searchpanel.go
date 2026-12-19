@@ -77,6 +77,19 @@ func searchPanel(c *ui.Context, s *AppState) {
 	}
 	ui.Column(c).Width(searchPanelWidth).FillHeight().
 		Padding(th.Space(2)).Gap(th.Space(2)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Find").Bold().FontSize(13).Grow(1)
+			closeBtn := ui.ButtonBase(c).Label("Close search").Tooltip("Close (Esc)").
+				Size(th.Space(5), th.Space(5)).Radius(th.Space(1)).
+				AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer)
+			if closeBtn.Hovered() {
+				closeBtn.Background(th.SurfaceHover)
+			}
+			closeBtn.Children(func() {
+				ui.Icon(c, chromeIcons.close).FontSize(12).TextColor(th.TextMuted)
+			})
+			closeBtn.OnClick(func() { s.ShowSearchPanel = false })
+		})
 		searchField(c, s, t)
 		searchMeta(c, s, t)
 		searchResults(c, t)
@@ -109,7 +122,10 @@ func searchField(c *ui.Context, s *AppState, t *Tab) {
 			clear.Children(func() {
 				ui.Icon(c, chromeIcons.close).FontSize(9).TextColor(th.Surface)
 			})
-			clear.OnClick(func() { *q = "" })
+			clear.OnClick(func() {
+				*q = ""
+				runSearch(s, t, "")
+			})
 		}
 	})
 	if box.Clicked() {
@@ -159,9 +175,14 @@ func searchMeta(c *ui.Context, s *AppState, t *Tab) {
 	}
 	th := c.Theme()
 	ui.Row(c).AlignItems(ui.Center).Gap(th.Space(1.5)).FillWidth().Children(func() {
-		status := ui.Textf(c, "%d results", len(t.Search.Hits))
-		if t.Search.Running {
+		var status ui.Element
+		switch {
+		case t.Search.Running:
 			status = ui.Text(c, "Searching…")
+		case len(t.Search.Hits) == 1:
+			status = ui.Text(c, "1 result")
+		default:
+			status = ui.Textf(c, "%d results", len(t.Search.Hits))
 		}
 		status.TextColor(th.TextMuted).FontSize(13).Grow(1)
 

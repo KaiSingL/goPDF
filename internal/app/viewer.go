@@ -305,15 +305,24 @@ func viewerEmpty(c *ui.Context, s *AppState, t *Tab) {
 	e.Children(func() {
 		if t == nil || t.IsEmpty() { // launcher: drop hint + recents
 			ui.Text(c, "Drop a PDF anywhere").FontSize(24).Bold()
-			ui.Text(c, "or open one from the toolbar").TextColor(th.TextMuted)
+			ui.Textf(c, "Open a file, or press %s (%s for commands)",
+				shortcutLabel(ui.Cmd, "O"), shortcutLabel(ui.Cmd, "K")).
+				TextColor(th.TextMuted)
 			if ui.PrimaryButton(c, "Open PDF…").Clicked() {
 				openFilePicker()
 			}
 			if len(s.Recents) > 0 {
 				ui.Text(c, "Recent documents").TextColor(th.TextMuted).FontSize(12)
-				ui.Row(c).Gap(th.Space(3)).Children(func() {
-					for _, p := range s.Recents[:min(len(s.Recents), 8)] {
-						recentCard(c, th, p)
+				shown := s.Recents[:min(len(s.Recents), 8)]
+				const perRow = 4
+				ui.Column(c).AlignItems(ui.Center).Gap(th.Space(2)).Children(func() {
+					for i := 0; i < len(shown); i += perRow {
+						rowItems := shown[i:min(i+perRow, len(shown))]
+						ui.Row(c).Gap(th.Space(3)).Children(func() {
+							for _, p := range rowItems {
+								recentCard(c, th, p)
+							}
+						})
 					}
 				})
 			}
