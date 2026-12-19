@@ -89,10 +89,10 @@ func TestUndoRedoKeyboard(t *testing.T) {
 		t.Fatal("a fresh create left a redo stack behind")
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyZ)
+	tt.Key(ui.Cmd, ui.KeyZ)
 	pumpUntil(t, tt, func() bool {
 		return len(tab.Annot.Undo) == 0 && len(tab.Annot.Redo) == 1 && !tab.Annot.mutating
-	}, "Ctrl+Z never undid the create")
+	}, "Cmd/Ctrl+Z never undid the create")
 	if got := exactAnnots(t, tt, tab, 0, 0); len(got) != 0 {
 		t.Fatalf("undo left annots behind: %+v", got)
 	}
@@ -100,10 +100,10 @@ func TestUndoRedoKeyboard(t *testing.T) {
 		t.Fatal("undoing to the opened state must keep the dirty flag")
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyY)
+	tt.Key(ui.Cmd, ui.KeyY)
 	pumpUntil(t, tt, func() bool {
 		return len(tab.Annot.Undo) == 1 && len(tab.Annot.Redo) == 0
-	}, "Ctrl+Y never redid the create")
+	}, "Cmd/Ctrl+Y never redid the create")
 	annots := exactAnnots(t, tt, tab, 0, 1)
 	if annots[0].Contents != "undone by keyboard" || annots[0].Type != fitz.AnnotText {
 		t.Fatalf("redone note: %+v", annots[0])
@@ -113,15 +113,15 @@ func TestUndoRedoKeyboard(t *testing.T) {
 			tab.Annot.Undo[0].id, annots[0].ID)
 	}
 	// The second redo chord is the same action: undo once more, then
-	// bring the note back with Ctrl+Shift+Z.
-	tt.Key(ui.Ctrl, ui.KeyZ)
+	// bring the note back with Cmd/Ctrl+Shift+Z.
+	tt.Key(ui.Cmd, ui.KeyZ)
 	pumpUntil(t, tt, func() bool { return len(tab.Annot.Undo) == 0 && len(tab.Annot.Redo) == 1 },
-		"the second Ctrl+Z never undid the redo")
+		"the second Cmd/Ctrl+Z never undid the redo")
 	exactAnnots(t, tt, tab, 0, 0)
 
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyZ)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
 	pumpUntil(t, tt, func() bool { return len(tab.Annot.Undo) == 1 && len(tab.Annot.Redo) == 0 },
-		"Ctrl+Shift+Z never redid")
+		"Cmd/Ctrl+Shift+Z never redid")
 	annots = exactAnnots(t, tt, tab, 0, 1)
 	if annots[0].Contents != "undone by keyboard" {
 		t.Fatalf("redone note body: %q", annots[0].Contents)

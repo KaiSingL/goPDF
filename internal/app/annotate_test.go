@@ -113,11 +113,11 @@ func TestMarkupFromSelection(t *testing.T) {
 	tab := s.Active()
 
 	// Arm through the binding (shortcuts.go), not the toolbar: covers
-	// the same path users reach with Ctrl+Shift+H.
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	// the same path users reach with Cmd/Ctrl+Shift+H.
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if tab.Annot.Tool != AnnotToolHighlight {
-		t.Fatalf("Ctrl+Shift+H did not arm the tool: %d", tab.Annot.Tool)
+		t.Fatalf("Cmd/Ctrl+Shift+H did not arm the tool: %d", tab.Annot.Tool)
 	}
 
 	// Drag around a known word, exactly like TestSelectionDragSelectsText.
@@ -164,7 +164,7 @@ func TestMarkupShortcutGatedOnPermission(t *testing.T) {
 	tab.Permissions.Annotate = false
 	tt := ui.NewTester(s.View, 1200, 800)
 
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if tab.Annot.Tool != AnnotToolNone {
 		t.Fatalf("binding armed a denied tab: %d", tab.Annot.Tool)
