@@ -66,6 +66,31 @@ type SearchState struct {
 	Current int // index into Hits; -1 when no hit selected
 }
 
+// OCRPhase is where one tab's OCR job stands (ocrpanel.go, issue 10).
+type OCRPhase int
+
+const (
+	OCREmpty   OCRPhase = iota // nothing recognized yet (the idle state)
+	OCRRunning                 // a recognition job is in flight
+	OCRDone                    // recognized; Text holds the page's text
+	OCRError                   // recognition failed; Err holds why
+)
+
+// OCRState is the OCR state of one tab (ocrpanel.go): the page whose
+// text the panel shows, the session-cached recognition text, and the
+// generation counter that drops results from jobs the tab left behind
+// (a newer run, the tab closed). Plain data only (state.go threading
+// rules); the recognize call itself runs on a plain goroutine, never the
+// doc worker (sysocr does not touch the fitz document).
+type OCRState struct {
+	Phase OCRPhase
+	Page  int    // the page the text belongs to (0-based)
+	Text  string // the recognized text of Page; kept for the session
+	Err   string // the failure the panel shows (OCRError)
+
+	gen uint64 // job generation: stale replies die on it
+}
+
 // SelectionState is the text-selection state of one tab (selection.go;
 // UI thread only — pointer events and the worker hop land there). The
 // drag geometry is page space (points, WITH the box origin, unrotated),
@@ -122,6 +147,7 @@ type Tab struct {
 	Search  SearchState
 	Sel     SelectionState
 	Annot   AnnotState // annotation tools (annotate.go); UI thread only
+	OCR     OCRState   // the OCR panel (ocrpanel.go, issue 10)
 	Outline []pdf.OutlineNode
 
 	// Cache holds rendered page images; thread-safe (see pdf.PageCache).
@@ -165,6 +191,19 @@ func (t *Tab) PageSizePt(page int) (w, h float64) {
 	return w, h
 }
 
+// RightMode selects which panel occupies the right utility slot (view.go):
+// Find and OCR share one slot, one mode, and each opener sets the mode it
+// opens (openSearchPanel → RightFind, StartOCR → RightOCR). Close paths
+// only clear the Show* flags, never the mode, so a panel closing mid-glide
+// keeps rendering itself through its slide-out instead of flashing the
+// other panel's content as it leaves.
+type RightMode int
+
+const (
+	RightFind RightMode = iota // the Find search panel (searchpanel.go)
+	RightOCR                   // the OCR text panel (ocrpanel.go, issue 10)
+)
+
 // AppState is the whole reader UI state (spec §6).
 type AppState struct {
 	Tabs        []*Tab
@@ -173,9 +212,20 @@ type AppState struct {
 	ShowSidebar bool
 	ShowPalette bool // Ctrl+K command palette overlay
 
+	// RightMode is the right utility slot's mode (Find or OCR). Openers
+	// set it; close paths leave it alone, so the departing panel glides
+	// out as itself (see the RightMode declaration above).
+	RightMode RightMode
+
 	// ShowSearchPanel toggles the right-side in-document search results
 	// panel (Ctrl+F, the toolbar's search icon); searchpanel.go builds it.
 	ShowSearchPanel bool
+
+	// ShowOCRPanel toggles the right-side OCR text panel (Tools ▸ OCR
+	// Current Page, the toolbar More menu, the palette command,
+	// Cmd/Ctrl+Shift+O); ocrpanel.go builds it. It shares the right
+	// utility slot with Find (RightMode: one slot, one mode).
+	ShowOCRPanel bool
 
 	// ShowProperties toggles the Document Properties dialog (File ▸
 	// Document Properties); docprops.go builds it.

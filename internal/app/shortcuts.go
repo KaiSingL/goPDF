@@ -94,6 +94,8 @@ func (s *AppState) openSearchPanel() {
 	if t := s.Active(); t == nil || t.IsEmpty() {
 		return
 	}
+	s.ShowOCRPanel = false  // one right panel, one mode (view.go)
+	s.RightMode = RightFind // the slot's content, sticky through the exit glide
 	s.ShowSearchPanel = true
 	SearchFocus = fmt.Sprintf("search-%d", searchFocusSeq.Add(1))
 }
@@ -133,6 +135,15 @@ func shortcuts(c *ui.Context, s *AppState) {
 	// which the panel's field (searchpanel.go) FocusBinds to: the panel
 	// opens already focused, so typing starts immediately.
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() { s.openSearchPanel() })
+
+	// OCR (issue 10): Cmd/Ctrl+Shift+O recognizes the active tab's current
+	// page and shows the text in the right panel (clearing Find). No-ops
+	// on a launcher tab (StartOCR checks Doc/NumPages).
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyO, func() {
+		if t := s.Active(); t != nil {
+			s.StartOCR(t)
+		}
+	})
 
 	// Zoom: Cmd/Ctrl+= / + in, Cmd/Ctrl+- out, Cmd/Ctrl+0 reset.
 	c.OnShortcut(ui.Cmd, ui.KeyEqual, zoomIn(s))
@@ -224,8 +235,8 @@ func shortcuts(c *ui.Context, s *AppState) {
 	c.OnShortcut(ui.Cmd, ui.KeyY, func() { s.Redo(s.Active()) })
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() { s.Redo(s.Active()) })
 
-	// Escape closes the palette, else the search panel, else the go-to
-	// row, else disarms a pending annotation tool (and any of its
+	// Escape closes the palette, else the right panel (search, then OCR),
+	// else the go-to row, else disarms a pending annotation tool (and any of its
 	// in-flight gestures), else clears a text selection (one binding: a
 	// duplicate would shadow whichever registered first). While the
 	// palette's modal shows, window shortcuts wait and the modal closes
@@ -240,6 +251,8 @@ func shortcuts(c *ui.Context, s *AppState) {
 			s.ShowPalette = false
 		case s.ShowSearchPanel:
 			s.ShowSearchPanel = false
+		case s.ShowOCRPanel:
+			s.ShowOCRPanel = false
 		case s.ShowGoTo:
 			s.ShowGoTo = false
 		default:

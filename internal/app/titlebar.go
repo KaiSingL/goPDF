@@ -295,8 +295,9 @@ func titleGoMenu(c *ui.Context, s *AppState) {
 }
 
 // titleToolsMenu is the Tools menu: annotation tools, the annotation bar
-// toggle, the natural home for future page/document actions (such as OCR),
-// and the Command Palette.
+// toggle, the page/document tools (OCR Current Page), and the Command
+// Palette. Document tools stay disabled while no document is open (the
+// positive form of activeDoc, which is nil for launcher tabs too).
 func titleToolsMenu(c *ui.Context, s *AppState) {
 	titleMenuButton(c, "Tools", func(m *ui.Menu) {
 		doc := activeDoc(s)
@@ -323,6 +324,11 @@ func titleToolsMenu(c *ui.Context, s *AppState) {
 			Checked(canAnnot && (s.ShowAnnotBar || doc.Annot.Tool != AnnotToolNone)).
 			Disabled(!canAnnot).Chosen() {
 			s.ToggleAnnotBar(doc)
+		}
+		m.Separator()
+		if m.Item("OCR Current Page").Shortcut(ui.Cmd|ui.Shift, ui.KeyO).
+			Disabled(doc == nil).Chosen() {
+			s.StartOCR(doc)
 		}
 		m.Separator()
 		if m.Item("Command Palette…").Shortcut(ui.Cmd, ui.KeyK).Chosen() {

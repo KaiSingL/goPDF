@@ -123,16 +123,26 @@ func (s *AppState) View(c *ui.Context) {
 
 			viewer(c, s) // B: the scrollable page area
 
-			// Right: search results, the same slide, around an open document
-			// (matching the left sidebar: a launcher tab has nothing to search).
-			wantSearch := s.ShowSearchPanel && hasDoc
-			search := ui.Row(c.Key("search-slide")).Clip().FillHeight()
-			searchW := slidePanel(search, searchPanelWidth+1, wantSearch, hasDoc)
-			searchMid := searchW > 0.5 && searchW < searchPanelWidth+1
-			search.Width(searchW).Children(func() {
-				if wantSearch || searchMid {
-					ui.Divider(c)     // │ between pages and the search panel
-					searchPanel(c, s) // D: right-side search results
+			// Right utility panel: one slot, one mode. Find and OCR share
+			// this slot (never a third column beside the sidebar): each
+			// opener sets its own flag and clears the other, so the content
+			// is whichever mode is on, with one shared slide and width. The
+			// content follows RightMode rather than the flags: the openers
+			// set it and close paths leave it alone, so a panel closing
+			// mid-glide glides out as itself instead of the other panel
+			// flashing in its place.
+			wantRight := (s.ShowSearchPanel || s.ShowOCRPanel) && hasDoc
+			right := ui.Row(c.Key("search-slide")).Clip().FillHeight()
+			rightW := slidePanel(right, searchPanelWidth+1, wantRight, hasDoc)
+			rightMid := rightW > 0.5 && rightW < searchPanelWidth+1
+			right.Width(rightW).Children(func() {
+				if wantRight || rightMid {
+					ui.Divider(c) // │ between pages and the right panel
+					if s.RightMode == RightOCR {
+						ocrPanel(c, s) // issue 10: OCR text
+					} else {
+						searchPanel(c, s) // D: right-side search results
+					}
 				}
 			})
 		})

@@ -17,7 +17,7 @@ clear job so controls never compete or contradict each other:
 | Main toolbar | High-frequency reading and document controls only. Compact enough to stay flat at the 800-DIP minimum window width without overflowing. | Open document tabs only (hidden on empty/launcher states). |
 | Contextual annotation bar | Annotation tools, Undo/Redo, active-tool guidance hint, and `Done` dismissal. | Open document tabs when `ShowAnnotBar` is on or an annotation tool is armed (only when `Tab.CanAnnotate()`). |
 | Left sidebar | Document structure: `Thumbnails` and `Outline`. | Open document tabs when `ShowSidebar` is on. |
-| Right utility panel | Contextual document utilities (currently `Find`, with a header and close button). | Open document tabs when toggled. |
+| Right utility panel | Contextual document utilities, one mode at a time: `Find` (in-document search) and `OCR text` (the recognized text of the current page, with Copy). Each mode has a bold header and a close button; opening one closes the other, and the departing panel glides out as itself. | Open document tabs when toggled. |
 | Status bar | Truthful live state on the left, resolved view readout (`FitMode · Zoom% · Rotate°`) in the center, and the 3-mode theme slider on the right. | Always (empty/launcher states show `GoPDF`, any notice, and the theme slider). |
 | Command palette (`Ctrl+K` / `⌘K`) | Context-aware, fuzzy-searchable mirror of every menu command (with shortcut hints), plus page jumps, outline headings, and recent documents. | On demand (modal). |
 | Launcher (empty / New Tab) | Drop target, primary `Open PDF…` button, honest shortcut hint, and wrapped recent-document cards (up to 4 per row). | No tabs or launcher tab. |
@@ -46,8 +46,9 @@ The main toolbar follows the reader's mental model in 5 zones:
 5. **Document actions** (flush right):
    `[Search] [Print] [More ⋯]`
    `More` holds secondary document actions (`Rotate Clockwise`,
-   `Rotate Counterclockwise`, `Presentation` | `Save As…`,
-   `Reload Document`, `Document Properties` | `Command Palette…`).
+   `Rotate Counterclockwise`, `Presentation`, `OCR Current Page` |
+   `Save As…`, `Reload Document`, `Document Properties` |
+   `Command Palette…`).
 
 ### Cross-surface consistency
 

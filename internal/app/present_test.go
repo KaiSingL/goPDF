@@ -52,6 +52,28 @@ func TestPresentationEnterExitRestores(t *testing.T) {
 	}
 }
 
+// TestPresentationClearsRightPanelFlags: entering presentation clears the
+// raised panel flags (palette, Find, OCR, go-to) so none of them resurfaces
+// when presentation exits; the OCR flag is the one the issue-10 shared
+// right panel added, so it is asserted alongside its siblings.
+func TestPresentationClearsRightPanelFlags(t *testing.T) {
+	s := reproState(t, 2)
+	s.ShowPalette = true
+	s.ShowSearchPanel = true
+	s.ShowOCRPanel = true
+	s.ShowGoTo = true
+	s.StartPresenting()
+	if s.ShowPalette || s.ShowSearchPanel || s.ShowOCRPanel || s.ShowGoTo {
+		t.Fatalf("StartPresenting left panel flags: palette %v search %v ocr %v goto %v",
+			s.ShowPalette, s.ShowSearchPanel, s.ShowOCRPanel, s.ShowGoTo)
+	}
+	s.StopPresenting()
+	if s.ShowPalette || s.ShowSearchPanel || s.ShowOCRPanel || s.ShowGoTo {
+		t.Fatalf("StopPresenting restored panel flags: palette %v search %v ocr %v goto %v",
+			s.ShowPalette, s.ShowSearchPanel, s.ShowOCRPanel, s.ShowGoTo)
+	}
+}
+
 // TestPresentationNavigation: keys turn the page silently (no history)
 // and Enter with a typed number jumps.
 func TestPresentationNavigation(t *testing.T) {

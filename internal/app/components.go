@@ -186,6 +186,7 @@ func Update(fn func()) { update(fn) }
 //   - searchpanel.go: searchQueries, searchLists and searchScrolled
 //     (UI-thread-only; small, but dropped here rather than waiting for the
 //     panel's lazy pruning).
+//   - ocrpanel.go: ocrTexts (the OCR text area's storage; UI-thread-only).
 //
 // Without this, closing a tab releases the fitz doc but the bitmaps stay
 // reachable and RAM plateaus at the sum of the caches. Call from the UI
@@ -206,6 +207,7 @@ func teardownTabState(tabID string) {
 	delete(searchQueries, tabID)
 	delete(searchLists, tabID)
 	delete(searchScrolled, tabID)
+	delete(ocrTexts, tabID)
 	thumbMu.Lock()
 	delete(thumbsRequested, tabID)
 	delete(thumbGens, tabID)

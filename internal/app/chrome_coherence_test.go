@@ -101,7 +101,7 @@ func TestToolbarMoreMenuAndPrintPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "-",
+		"Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "OCR Current Page", "-",
 		"Save As…", "Reload Document", "Document Properties", "-",
 		"Command Palette…",
 	}
@@ -246,6 +246,7 @@ func TestWindowsEditAndToolsMenusAndMacParity(t *testing.T) {
 		"Highlight", "Underline", "Strikeout", "-",
 		"Sticky Note", "Square", "-",
 		"Annotation Bar", "-",
+		"OCR Current Page", "-",
 		"Command Palette…",
 	}
 	if got := tt.Menu(); !slices.Equal(got, wantTools) {
@@ -300,7 +301,7 @@ func TestWindowsEditAndToolsMenusAndMacParity(t *testing.T) {
 		"Edit":  {"Find…", "Find Next", "Find Previous"},
 		"View":  {"Zoom In", "Zoom Out", "Actual Size (100%)", "Fit Width", "Fit Page", "Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "Toggle Sidebar", "Theme"},
 		"Go":    {"Previous Page", "Next Page", "First Page", "Last Page", "Go to Page…", "Back", "Forward"},
-		"Tools": {"Highlight", "Underline", "Strikeout", "Sticky Note", "Square", "Annotation Bar", "Command Palette…"},
+		"Tools": {"Highlight", "Underline", "Strikeout", "Sticky Note", "Square", "Annotation Bar", "OCR Current Page", "Command Palette…"},
 		"Help":  {"Check for Updates…", "About GoPDF"},
 	} {
 		for _, item := range required {
