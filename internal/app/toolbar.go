@@ -203,6 +203,9 @@ func toolbar(c *ui.Context, s *AppState) ui.Element {
 				if m.Item("Presentation").Shortcut(ui.Cmd, ui.KeyL).Chosen() {
 					s.TogglePresenting()
 				}
+				if m.Item("OCR Current Page").Shortcut(ui.Cmd|ui.Shift, ui.KeyO).Chosen() {
+					s.StartOCR(t)
+				}
 				m.Separator()
 				if m.Item("Save As…").Shortcut(ui.Cmd|ui.Shift, ui.KeyS).Chosen() {
 					s.saveActiveAs()

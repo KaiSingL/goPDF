@@ -66,6 +66,31 @@ type SearchState struct {
 	Current int // index into Hits; -1 when no hit selected
 }
 
+// OCRPhase is where one tab's OCR job stands (ocrpanel.go, issue 10).
+type OCRPhase int
+
+const (
+	OCREmpty   OCRPhase = iota // nothing recognized yet (the idle state)
+	OCRRunning                 // a recognition job is in flight
+	OCRDone                    // recognized; Text holds the page's text
+	OCRError                   // recognition failed; Err holds why
+)
+
+// OCRState is the OCR state of one tab (ocrpanel.go): the page whose
+// text the panel shows, the session-cached recognition text, and the
+// generation counter that drops results from jobs the tab left behind
+// (a newer run, the tab closed). Plain data only (state.go threading
+// rules); the recognize call itself runs on a plain goroutine, never the
+// doc worker (sysocr does not touch the fitz document).
+type OCRState struct {
+	Phase OCRPhase
+	Page  int    // the page the text belongs to (0-based)
+	Text  string // the recognized text of Page; kept for the session
+	Err   string // the failure the panel shows (OCRError)
+
+	gen uint64 // job generation: stale replies die on it
+}
+
 // SelectionState is the text-selection state of one tab (selection.go;
 // UI thread only — pointer events and the worker hop land there). The
 // drag geometry is page space (points, WITH the box origin, unrotated),
@@ -122,6 +147,7 @@ type Tab struct {
 	Search  SearchState
 	Sel     SelectionState
 	Annot   AnnotState // annotation tools (annotate.go); UI thread only
+	OCR     OCRState   // the OCR panel (ocrpanel.go, issue 10)
 	Outline []pdf.OutlineNode
 
 	// Cache holds rendered page images; thread-safe (see pdf.PageCache).
@@ -176,6 +202,11 @@ type AppState struct {
 	// ShowSearchPanel toggles the right-side in-document search results
 	// panel (Ctrl+F, the toolbar's search icon); searchpanel.go builds it.
 	ShowSearchPanel bool
+
+	// ShowOCRPanel toggles the right-side OCR text panel (the toolbar's
+	// OCR button and the palette's "OCR Current Page"); ocrpanel.go
+	// builds it, view.go slides it beside the search panel.
+	ShowOCRPanel bool
 
 	// ShowProperties toggles the Document Properties dialog (File ▸
 	// Document Properties); docprops.go builds it.

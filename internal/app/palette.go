@@ -248,6 +248,11 @@ func rebuildPalette(s *AppState) {
 			}
 		})
 		cmd("Presentation", shortcutLabel(ui.Cmd, "L"), s.TogglePresenting)
+		cmd("OCR Current Page", shortcutLabel(ui.Cmd|ui.Shift, "O"), func() {
+			if cur := activeDoc(s); cur != nil {
+				s.StartOCR(cur)
+			}
+		})
 		cmd("Toggle Sidebar", shortcutLabel(ui.Cmd, "B"), func() { s.ToggleSidebar() })
 		if doc.CanAnnotate() {
 			cmd("Annotation Bar", "", func() {
