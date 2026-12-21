@@ -1,7 +1,7 @@
 {
   "name": "GoPDF",
   "identifier": "io.github.kaisingl.gopdf",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "out": "build",
   "fileAssociations": [
     {
