@@ -56,7 +56,10 @@ only existing `third_party/go-fitz` Go bindings:
   and matching against `rotateRGBA(at0, r)` for `r in {0, 90, 180, 270}`, then
   caches the known rotation per page across subsequent edits. Works on
   encrypted PDFs, compressed object streams, inherited `/Pages` `/Rotate`, and
-  blank non-square pages with zero temp files and zero fork changes.
+  blank non-square pages with zero temp files and zero fork changes (a blank
+  square page is rotationally symmetric so all four angles are visually
+  identical). Zero / 360-degree deltas are rejected with `ErrBadRotate` so a
+  no-op never dirties the document.
 - **Insert Blank Page Before / After** (`InsertBlankPageAsync`):
   Inserts a blank page matching the reference page's raw dimensions (`PageSize`,
   falling back to US Letter 612x792 pt). `Insert Blank Page After` inserts after
@@ -90,6 +93,10 @@ only existing `third_party/go-fitz` Go bindings:
   zero pages, untouched pages are never rewritten, and rotated/annotated moved
   pages preserve their bounds and annotations across save/reopen. Selection
   follows the moved block so repeated clicks walk pages across the document.
+  Identity moves return `ErrNoopMove` from the facade and are shared with UI
+  disable guards through `pdf.IsNoopMove`, preventing no-op dirtying or
+  UI/core drift. Mid-sequence failures after the graft step resync cached
+  page state and surface `ErrResyncFailed`.
 
 ### Relationship to View Rotation
 
@@ -160,16 +167,50 @@ users that closing without saving still discards all unsaved changes.
 - Toolbar `Save` shows whenever `CanEditDocument()` is true (so a PDF that
   allows page assembly without annotations can still be saved); the status bar
   shows `Read-only` only when `!CanEditDocument()`.
-- `Tab.PageEdit.Busy` enforces single-flight serialization so two page
-  mutations cannot interleave and annotation Undo/Redo waits until a page edit
-  finishes.
+- `Tab.PageEdit.Busy` and `Tab.Annot.mutating` enforce bidirectional
+  single-flight serialization: two page mutations cannot interleave, page
+  edits wait for in-flight annotation mutations, and all annotation creation,
+  deletion, and Undo/Redo entry points plus extract picker hops check
+  `!Tab.PageEdit.Busy`.
 - Callbacks verify both `s.tabByID(tabID)` and `cur.Doc == doc`, dropping
-  stale completions silently if the tab closed mid-operation.
-- `pdf.ErrResyncFailed` marks `Tab.Dirty = true`, reloads caches, and shows a
-  clear status notice warning that the edit applied and the user should save
-  and reopen (preventing blind duplicate retries).
+  stale completions silently if the tab closed mid-operation; global UI
+  flags (`StatusNotice`, `ShowGoTo`) and Find re-runs touch only `s.Active()`
+  so background-tab completions never clobber the active tab or strand
+  `Search.Running`.
+- `pdf.ErrResyncFailed` resyncs `NumPages`/`Outline`, marks `Tab.Dirty = true`,
+  reloads caches, and shows a clear status notice warning that the edit
+  applied and the user should save and reopen (preventing blind duplicate
+  retries).
 
-## 6. Deferred Follow-ups
+## 6. External PDF Corpus Validation
+
+To validate page organization beyond generated unit fixtures without
+committing third-party PDFs to the repository, public open-source PDF corpora
+were surveyed (qpdf `qpdf/qtest`, Apache-2.0; Open Preservation Foundation
+`format-corpus/pdfCabinetOfHorrors`, CC0; Mozilla PDF.js `test/pdfs`,
+Apache-2.0 for direct non-`.link` files; veraPDF `veraPDF-corpus`, CC-BY-4.0;
+plus PDFium `testing/resources`, BSD-3; Apache PDFBox test resources,
+Apache-2.0; Poppler test data, mixed license; KillerPDF Corpus, mixed; and
+the PDF Association `pdf-corpora` index).
+
+A 33-file license-clean sample (11 qpdf, 8 OPF, 8 PDF.js, 6 veraPDF) was
+downloaded into a scratch directory under `/tmp` (not committed) and driven
+through a 7-step edit pipeline in `internal/pdf` (`RotatePagesByAsync(+90)`,
+`InsertBlankPageAsync`, `GraftPagesAsync`, `MovePagesAsync`,
+`DeletePagesAsync`, `ExtractPagesAsync`, `Save`) followed by an independent
+`pdf.Open` reopen oracle checking page count, swapped dimensions, extracted
+page count, and preserved page-0 text:
+
+- **PASS**: 31 / 31 openable non-empty files (including pre-rotated 180-degree
+  annotated PDFs, 30-page outline/xref documents, inherited page attributes,
+  AcroForms, CJK and Arabic fonts, Type3 streams, 1-byte xref repair, R=2/3
+  owner-encrypted permission PDFs, and 6 PDF/A conformance files).
+- **FAIL**: 0.
+- **SKIP**: 2 expected skips (`opf/encryption_openpassword.pdf`, encrypted
+  with a non-empty user open password; `pdfjs/GHOSTSCRIPT-698804-1-fuzzed.pdf`,
+  intentionally fuzzed 0-page file).
+
+## 7. Deferred Follow-ups
 
 - Drag-and-drop thumbnail reordering with drop-target indicators.
 - AcroForm field filling (`Fields` / `SetFieldValue` / `ResetField`).

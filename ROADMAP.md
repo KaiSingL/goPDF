@@ -151,17 +151,22 @@ module; core work is testable on any platform, UI work is Windows-only.
     listings report for created notes, and the keyboard redo test pins
     the restored note's opacity.
 
-14. **PDF editing: page organization UI** - `feat/pdf-editing`. The edit
-    facade's page primitives live headless in internal/pdf (insert blank
-    page, rotate page, delete page, graft a page from another PDF) with
-    no app surface at all, and the fork also carries form-field fill,
-    redaction and metadata editing the facade does not wrap yet. Design-led
-    build by the Neon run: the first user-facing PDF editing capability
-    over the existing page primitives (page selection and the operations,
-    confirmations, undo/dirty/save integration, permission gating, cache
-    and index invalidation), its tests (core facade tests, app Tester
-    tests, and a real-world PDF corpus validation pass), and the editing
-    UX rules in the rationale docs. See `.briefs/pdf-editing-neon.md`.
+14. **PDF editing: page organization UI** - `feat/pdf-editing`. Wrap-only
+    page organization over the existing go-fitz editing primitives
+    (relative rotate CW/CCW with initial `/Rotate` detection, insert blank
+    before/after, multi-page delete with destructive confirmation and
+    last-page guard, multi-page PDF import with page-range parser,
+    non-dirty page extraction, and targeted move up/down reorder). Anchored
+    in the Thumbnails sidebar (8-icon strip, single/Shift/Cmd multi-select,
+    right-click context menu) and mirrored in `Tools > Pages` (Windows and
+    macOS), toolbar `More > Pages`, and Command Palette (`Page: ...`).
+    Permission-gated on `CanOrganizePages` (`Assemble || Edit`) and
+    `CanExtractPages`; clears annotation Undo/Redo and invalidates caches,
+    search, OCR, and selection on edits. Covered by `internal/pdf` reopen
+    oracles, `internal/app` Tester tests, and a 33-file external corpus
+    validation pass recorded in `docs/pdf-editing-rationale.md` (31/31
+    openable files passed, 2 expected skips; third-party PDFs not
+    committed).
 
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 installer polish across more locales; form-field filling, redaction and
