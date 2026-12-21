@@ -151,5 +151,19 @@ module; core work is testable on any platform, UI work is Windows-only.
     listings report for created notes, and the keyboard redo test pins
     the restored note's opacity.
 
+14. **PDF editing: page organization UI** - `feat/pdf-editing`. The edit
+    facade's page primitives live headless in internal/pdf (insert blank
+    page, rotate page, delete page, graft a page from another PDF) with
+    no app surface at all, and the fork also carries form-field fill,
+    redaction and metadata editing the facade does not wrap yet. Design-led
+    build by the Neon run: the first user-facing PDF editing capability
+    over the existing page primitives (page selection and the operations,
+    confirmations, undo/dirty/save integration, permission gating, cache
+    and index invalidation), its tests (core facade tests, app Tester
+    tests, and a real-world PDF corpus validation pass), and the editing
+    UX rules in the rationale docs. See `.briefs/pdf-editing-neon.md`.
+
 Deferred (documented, not scheduled): smart dark-mode page inversion,
-installer polish across more locales.
+installer polish across more locales; form-field filling, redaction and
+metadata/layer editing (fork primitives ready, facade wrap + UI not yet
+scheduled).
