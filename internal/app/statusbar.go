@@ -61,7 +61,7 @@ func statusBar(c *ui.Context, s *AppState) {
 		case t.Dirty:
 			ui.Text(c, "Unsaved changes").TextColor(accentTintText(th)).
 				FontSize(12).SingleLine()
-		case t.Doc != nil && !t.CanAnnotate():
+		case t.Doc != nil && !t.CanEditDocument():
 			ui.Text(c, "Read-only").TextColor(th.TextMuted).
 				FontSize(12).SingleLine()
 		}

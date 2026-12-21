@@ -39,14 +39,16 @@ The main toolbar follows the reader's mental model in 5 zones:
    The percentage button opens a preset/fit menu (`Actual Size (100%)`,
    `50%` through `300%`, `Fit Width`, `Fit Page`). `Fit Width` and
    `Fit Page` remain direct one-click icon toggles.
-4. **Edit / Save** (right side, permission-gated on `Tab.CanAnnotate()`):
+4. **Edit / Save** (right side, permission-gated on `Tab.CanEditDocument()`):
    `[Annotate] [Save]`
-   `Annotate` toggles the contextual annotation bar; `Save` stays reachable
-   even after the annotation bar is dismissed.
+   `Annotate` toggles the contextual annotation bar (shown when
+   `Tab.CanAnnotate()`); `Save` shows whenever `Tab.CanEditDocument()`
+   (`CanAnnotate() || CanOrganizePages()`) and stays reachable even after
+   the annotation bar is dismissed.
 5. **Document actions** (flush right):
    `[Search] [Print] [More ⋯]`
    `More` holds secondary document actions (`Rotate Clockwise`,
-   `Rotate Counterclockwise`, `Presentation`, `OCR Current Page` |
+   `Rotate Counterclockwise`, `Presentation`, `OCR Current Page`, `Pages` |
    `Save As…`, `Reload Document`, `Document Properties` |
    `Command Palette…`).
 
@@ -74,13 +76,16 @@ The main toolbar follows the reader's mental model in 5 zones:
       on empty stack, Prev/Next on first/last page, Zoom out/in at 25%/400%,
       Undo/Redo on empty stack, Save when clean, Print when denied by
       document permissions, document menu items when no document is open).
-    - Permission-ineligible editing chrome (Annotate/Save on read-only PDFs)
-      hides from the toolbar while the status bar displays `Read-only` so
-      the reason is visible.
+    - Permission-ineligible editing chrome hides from the toolbar
+      (`Annotate` when `!Tab.CanAnnotate()`; `Save` and the entire Edit/Save
+      group when `!Tab.CanEditDocument()`, and the Thumbnails page-edit
+      strip when neither `CanOrganizePages()` nor `CanExtractPages()`
+      holds) while the status bar displays `Read-only` so the reason is
+      visible.
   - **Truthful status**: no permanent `"Saved"` label. Left-side status
     priority is: (1) armed annotation tool hint, (2) dismissible
     `StatusNotice`, (3) `Unsaved changes` when `Tab.Dirty`, (4) `Read-only`
-    when `!Tab.CanAnnotate()`, (5) quiet when clean.
+    when `!Tab.CanEditDocument()`, (5) quiet when clean.
 
 ## 3. Rejected Alternatives
 

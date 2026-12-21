@@ -253,6 +253,62 @@ func rebuildPalette(s *AppState) {
 				s.StartOCR(cur)
 			}
 		})
+		cmd("Organize Pages", "", func() { s.OrganizePages() })
+		if doc.CanOrganizePages() {
+			cmd("Page: Rotate Clockwise", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.RotateSelectedPages(cur, +90)
+				}
+			})
+			cmd("Page: Rotate Counterclockwise", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.RotateSelectedPages(cur, -90)
+				}
+			})
+			cmd("Page: Insert Blank Page After", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.InsertBlankPageAfter(cur)
+				}
+			})
+			cmd("Page: Insert Blank Page Before", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.InsertBlankPageBefore(cur)
+				}
+			})
+			cmd("Page: Import Pages from PDF…", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.StartImportPages(cur)
+				}
+			})
+			if doc.CanMoveSelectedPagesUp() {
+				cmd("Page: Move Up", "", func() {
+					if cur := activeDoc(s); cur != nil {
+						s.MoveSelectedPagesUp(cur)
+					}
+				})
+			}
+			if doc.CanMoveSelectedPagesDown() {
+				cmd("Page: Move Down", "", func() {
+					if cur := activeDoc(s); cur != nil {
+						s.MoveSelectedPagesDown(cur)
+					}
+				})
+			}
+			if doc.CanDeleteSelectedPages() {
+				cmd("Page: Delete…", "", func() {
+					if cur := activeDoc(s); cur != nil {
+						s.RequestDeleteSelectedPages(cur)
+					}
+				})
+			}
+		}
+		if doc.CanExtractPages() {
+			cmd("Page: Extract Pages…", "", func() {
+				if cur := activeDoc(s); cur != nil {
+					s.StartExtractPages(cur)
+				}
+			})
+		}
 		cmd("Toggle Sidebar", shortcutLabel(ui.Cmd, "B"), func() { s.ToggleSidebar() })
 		if doc.CanAnnotate() {
 			cmd("Annotation Bar", "", func() {

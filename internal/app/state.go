@@ -117,12 +117,13 @@ type HistoryEntry struct {
 
 // TabPermissions snapshots what the tab's document allows, taken once at
 // open from the pdf.Doc permission snapshot (pdf/password.go) so it
-// survives even after the doc closed. Issue 3 consumes Annotate: the
-// annotation tools stay hidden for documents that deny PermAnnotate.
+// survives even after the doc closed.
 type TabPermissions struct {
 	Annotate bool
 	Print    bool
 	Copy     bool
+	Edit     bool
+	Assemble bool
 }
 
 // Tab is one open document in a tab (spec §6).
@@ -144,11 +145,13 @@ type Tab struct {
 	History []HistoryEntry // back stack (oldest first)
 	Future  []HistoryEntry // forward stack
 
-	Search  SearchState
-	Sel     SelectionState
-	Annot   AnnotState // annotation tools (annotate.go); UI thread only
-	OCR     OCRState   // the OCR panel (ocrpanel.go, issue 10)
-	Outline []pdf.OutlineNode
+	Search   SearchState
+	Sel      SelectionState
+	Annot    AnnotState    // annotation tools (annotate.go); UI thread only
+	OCR      OCRState      // the OCR panel (ocrpanel.go, issue 10)
+	PageSel  PageSelState  // thumbnail page selection (pageedit.go, issue 14)
+	PageEdit PageEditState // single-flight page-edit guard (pageedit.go, issue 14)
+	Outline  []pdf.OutlineNode
 
 	// Cache holds rendered page images; thread-safe (see pdf.PageCache).
 	Cache *pdf.PageCache
@@ -263,6 +266,15 @@ type AppState struct {
 	// toolbar (toolbar.go). Arming any annotation tool also opens it so
 	// the active tool, guidance hint and Undo/Redo stay visible.
 	ShowAnnotBar bool
+
+	// Page-editing overlays (pageedit.go, issue 14): destructive delete
+	// confirmation alert and the Import Pages modal. Both clear in
+	// StartPresenting (present.go) so they cannot linger under slides.
+	ShowDeletePagesConfirm bool
+	DeleteConfirmTabID     string
+	DeleteConfirmPages     []int
+	ShowImportPages        bool
+	ImportDialog           ImportDialogState
 
 	// PresentFullscreen records that ENTERING presentation mode put the
 	// window full screen, so EXIT takes it back out (present.go). That
@@ -386,11 +398,13 @@ func (s *AppState) openTab(path, password string) (*Tab, error) {
 		Cache:    pdf.NewPageCache(defaultCacheBytes),
 
 		// Snapshot what the document allows before anything can close
-		// it; all three are true for unencrypted files.
+		// it; all five are true for unencrypted files.
 		Permissions: TabPermissions{
 			Annotate: doc.CanAnnotate(),
 			Print:    doc.CanPrint(),
 			Copy:     doc.CanCopy(),
+			Edit:     doc.CanEdit(),
+			Assemble: doc.CanAssemble(),
 		},
 	}
 	if s.Settings.DefaultZoomMode == ZoomCustom {
@@ -459,6 +473,25 @@ func (t *Tab) CanPrint() bool { return t.Permissions.Print }
 
 // CanCopy reports whether the tab's document permits text extraction.
 func (t *Tab) CanCopy() bool { return t.Permissions.Copy }
+
+// CanOrganizePages reports whether the tab's document permits page
+// organization (rotate, insert, delete, import, reorder): granted when
+// either PermAssemble or PermEdit holds (ISO 32000-1 Table 22).
+func (t *Tab) CanOrganizePages() bool {
+	return t != nil && (t.Permissions.Assemble || t.Permissions.Edit)
+}
+
+// CanExtractPages reports whether the tab's document permits extracting
+// pages to a new PDF (requires copy, assemble, or edit permission).
+func (t *Tab) CanExtractPages() bool {
+	return t != nil && (t.Permissions.Copy || t.Permissions.Assemble || t.Permissions.Edit)
+}
+
+// CanEditDocument reports whether the tab permits any in-place document
+// edit (annotations or page organization) that would require saving.
+func (t *Tab) CanEditDocument() bool {
+	return t != nil && (t.CanAnnotate() || t.CanOrganizePages())
+}
 
 // CloseTab removes a tab by id, releases its document, and records its path
 // for reopen-closed-tab. Returns the tab that should be active afterwards.

@@ -99,6 +99,9 @@ func (s *AppState) StartPresenting() {
 	s.ShowSearchPanel = false
 	s.ShowOCRPanel = false // the right panel's other mode (issue 10)
 	s.ShowGoTo = false
+	s.ShowDeletePagesConfirm = false
+	s.DeleteConfirmPages = nil
+	s.ShowImportPages = false
 	t.Presenting = true
 	t.presentRestore = &presentRestore{
 		zoomMode: t.ZoomMode,

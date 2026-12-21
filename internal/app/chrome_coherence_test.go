@@ -101,7 +101,7 @@ func TestToolbarMoreMenuAndPrintPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "OCR Current Page", "-",
+		"Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "OCR Current Page", "Pages", "-",
 		"Save As…", "Reload Document", "Document Properties", "-",
 		"Command Palette…",
 	}
@@ -246,7 +246,7 @@ func TestWindowsEditAndToolsMenusAndMacParity(t *testing.T) {
 		"Highlight", "Underline", "Strikeout", "-",
 		"Sticky Note", "Square", "Text", "-",
 		"Annotation Bar", "-",
-		"OCR Current Page", "-",
+		"OCR Current Page", "Pages", "-",
 		"Command Palette…",
 	}
 	if got := tt.Menu(); !slices.Equal(got, wantTools) {
@@ -301,7 +301,7 @@ func TestWindowsEditAndToolsMenusAndMacParity(t *testing.T) {
 		"Edit":  {"Find…", "Find Next", "Find Previous"},
 		"View":  {"Zoom In", "Zoom Out", "Actual Size (100%)", "Fit Width", "Fit Page", "Rotate Clockwise", "Rotate Counterclockwise", "Presentation", "Toggle Sidebar", "Theme"},
 		"Go":    {"Previous Page", "Next Page", "First Page", "Last Page", "Go to Page…", "Back", "Forward"},
-		"Tools": {"Highlight", "Underline", "Strikeout", "Sticky Note", "Square", "Text", "Annotation Bar", "OCR Current Page", "Command Palette…"},
+		"Tools": {"Highlight", "Underline", "Strikeout", "Sticky Note", "Square", "Text", "Annotation Bar", "OCR Current Page", "Pages", "Command Palette…"},
 		"Help":  {"Check for Updates…", "About GoPDF"},
 	} {
 		for _, item := range required {
@@ -427,8 +427,14 @@ func TestStatusBarTruthfulStatesAndEmptyTheme(t *testing.T) {
 	tab.Dirty = false
 	tab.Permissions.Annotate = false
 	tt.Frame()
+	if tt.HasText("Read-only") {
+		t.Fatalf("page-editable doc showed Read-only when only Annotate was denied; texts %q", tt.Texts())
+	}
+	tab.Permissions.Edit = false
+	tab.Permissions.Assemble = false
+	tt.Frame()
 	if !tt.HasText("Read-only") {
-		t.Fatalf("denied-annotate doc missing Read-only indicator; texts %q", tt.Texts())
+		t.Fatalf("read-only doc missing Read-only indicator; texts %q", tt.Texts())
 	}
 
 	tab.RotateBy()
