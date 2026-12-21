@@ -3,7 +3,8 @@
 > Status: the five tracked v2 issues below are implemented, reviewed
 > and merged to master (as of the 438b566 session). Issues 8 and 9 (fit
 > modes, in-app updates) shipped in 0.2.x; issue 10 (OCR) and issue 11
-> (UI chrome coherence) merged as d771d83 and aca8ddb. Deferred items
+> (UI chrome coherence) merged as d771d83 and aca8ddb; issue 14 (PDF
+> editing: page organization UI) merged as 6c3fcde. Deferred items
 > listed per issue remain the only open work.
 
 The v1.0 MVP is complete (see PLAN.md). This file tracks the remaining
