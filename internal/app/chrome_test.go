@@ -165,7 +165,8 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("after Forward: page %d, want 3", tab.CurPage)
 	}
 
-	// Zoom in steps and switches to custom; the percent resets to 100%.
+	// Zoom in steps and switches to custom; the percent button opens the
+	// zoom preset/fit menu where Actual Size (100%) resets to 1.0.
 	if err := tt.Click("Zoom in"); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +174,9 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("after Zoom in: mode %d zoom %v", tab.ZoomMode, tab.Zoom)
 	}
 	if err := tt.Click("120%"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Actual Size (100%)"); err != nil {
 		t.Fatal(err)
 	}
 	if tab.Zoom != 1.0 {
@@ -186,8 +190,8 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 	}
 
 	// Reload left the bar: the icon button is gone, and Reload Document
-	// now lives as the more menu's first item. It clears the image cache
-	// and bumps the generation.
+	// lives in the more menu. It clears the image cache and bumps the
+	// generation.
 	if err := tt.Click("Reload"); err == nil {
 		t.Error("the toolbar still builds a Reload button")
 	}
@@ -202,7 +206,7 @@ func TestToolbarHistoryAndZoom(t *testing.T) {
 		t.Fatalf("ReloadGen = %d, want %d", tab.ReloadGen, gen+1)
 	}
 
-	// The segmented fit control writes ZoomMode.
+	// The fit-mode icon toggle writes ZoomMode directly.
 	if err := tt.Click("Fit Page"); err != nil {
 		t.Fatal(err)
 	}
@@ -440,6 +444,52 @@ func TestSearchPanelFlow(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
+}
+
+// TestSearchPanelOnlyAroundOpenDocument pins the View-level gate the
+// issue-11 chrome pass introduced: the search panel exists only around
+// an open document. Cmd/Ctrl+F with no tabs is a pure no-op (no flag,
+// no focus token). A panel left open on a document tab stops building
+// (and the flag survives) when the active tab turns into a launcher tab,
+// and comes back when a document tab is active again.
+func TestSearchPanelOnlyAroundOpenDocument(t *testing.T) {
+	// No tabs at all: Ctrl+F changes nothing.
+	empty := NewAppState()
+	before := SearchFocus
+	tt0 := ui.NewTester(empty.View, 1200, 700)
+	tt0.Key(ui.Cmd, ui.KeyF)
+	if empty.ShowSearchPanel || SearchFocus != before {
+		t.Fatalf("Ctrl+F without tabs: panel %v, focus token %q -> %q", empty.ShowSearchPanel, before, SearchFocus)
+	}
+
+	s := reproState(t, 1)
+	docTab := s.Active()
+	freshSearchState(docTab)
+	tt := ui.NewTester(s.View, 1200, 700)
+	tt.Key(ui.Cmd, ui.KeyF)
+	if !s.ShowSearchPanel || !tt.HasText("Search document") {
+		t.Fatalf("Ctrl+F with a document did not open search: flag %v texts %q", s.ShowSearchPanel, tt.Texts())
+	}
+
+	// A launcher tab becomes active: the panel leaves the frame; the
+	// flag stays for when the document tab returns.
+	s.NewEmptyTab()
+	tt.Frame()
+	tt.Frame()
+	if !s.ShowSearchPanel {
+		t.Fatal("switching to a launcher tab cleared the panel flag")
+	}
+	if tt.HasText("Search document") || tt.HasText("Close search") {
+		t.Fatalf("search panel still built on a launcher tab; texts %q", tt.Texts())
+	}
+
+	// Back to the document tab: the panel is there again, flag intact.
+	s.SelectTabBy(docTab.ID)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Search document") {
+		t.Fatalf("search panel did not return with its document tab; texts %q", tt.Texts())
+	}
 }
 
 func TestSearchPanelWithoutDoc(t *testing.T) {

@@ -44,11 +44,10 @@ func BuildMenu(s *AppState) *mygo.Menu {
 	run := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { Update(fn) }
 	}
-	// withActive applies fn to the active tab, if any (withActiveTab of
-	// titlebar.go, in Click signature).
-	withActive := func(fn func(t *Tab)) func(*mygo.MenuItem, *mygo.Window) {
+	// withDoc applies fn to the active open document tab, if any.
+	withDoc := func(fn func(t *Tab)) func(*mygo.MenuItem, *mygo.Window) {
 		return run(func() {
-			if t := s.Active(); t != nil {
+			if t := activeDoc(s); t != nil {
 				fn(t)
 			}
 		})
@@ -59,7 +58,7 @@ func BuildMenu(s *AppState) *mygo.Menu {
 		it := &mygo.MenuItem{
 			Label:   label,
 			Type:    mygo.MenuItemCheckbox,
-			Checked: ThemeMode == mode,
+			Checked: NormalizeThemeMode(ThemeMode) == mode,
 			Click:   run(func() { SetThemeMode(mode) }),
 		}
 		themeMenuItems[mode] = it
@@ -73,68 +72,120 @@ func BuildMenu(s *AppState) *mygo.Menu {
 		{Label: "File", Submenu: []*mygo.MenuItem{
 			{Label: "Open…", Accelerator: "CmdOrCtrl+O",
 				Click: run(OpenFilePicker)},
-			// mygo fills this submenu from its recent documents; an
-			// entry arrives through App.OnOpenFile (main.go), the same
-			// funnel as every other opener.
 			{Role: mygo.RoleOpenRecent},
 			mygo.Separator(),
-			{Label: "Print…", Accelerator: "CmdOrCtrl+P", Click: run(PrintActive)},
-			{Label: "Document Properties",
-				Click: run(func() { s.ShowProperties = s.Active() != nil })},
-			mygo.Separator(),
+			{Label: "New Tab", Accelerator: "CmdOrCtrl+T",
+				Click: run(func() { s.NewEmptyTab() })},
 			{Label: "Reopen Closed Tab", Accelerator: "CmdOrCtrl+Shift+T",
 				Click: run(func() { s.ReopenClosedTab() })},
 			{Label: "Close Tab", Accelerator: "CmdOrCtrl+W",
 				Click: run(func() { s.CloseActiveTab() })},
+			mygo.Separator(),
+			{Label: "Save", Accelerator: "CmdOrCtrl+S",
+				Click: withDoc(func(t *Tab) { s.saveTab(t) })},
+			{Label: "Save As…", Accelerator: "CmdOrCtrl+Shift+S",
+				Click: run(func() { s.saveActiveAs() })},
+			mygo.Separator(),
+			{Label: "Reload Document", Accelerator: "CmdOrCtrl+R",
+				Click: withDoc(func(t *Tab) { t.Reload() })},
+			{Label: "Print…", Accelerator: "CmdOrCtrl+P", Click: run(PrintActive)},
+			{Label: "Document Properties", Accelerator: "CmdOrCtrl+I",
+				Click: withDoc(func(*Tab) { s.ShowProperties = true })},
 		}},
-		// Undo/redo/cut/copy/paste/select-all with their standard
-		// accelerators — the search field's text editing is menu-backed.
-		{Role: mygo.RoleEditMenu},
+		// Edit roles for text inputs plus in-document Find commands,
+		// mirroring titleEditMenu on Windows.
+		{Label: "Edit", Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleUndo},
+			{Role: mygo.RoleRedo},
+			mygo.Separator(),
+			{Role: mygo.RoleCut},
+			{Role: mygo.RoleCopy},
+			{Role: mygo.RolePaste},
+			{Role: mygo.RoleSelectAll},
+			mygo.Separator(),
+			{Label: "Find…", Accelerator: "CmdOrCtrl+F",
+				Click: run(func() { s.openSearchPanel() })},
+			{Label: "Find Next", Accelerator: "F3",
+				Click: withDoc(func(t *Tab) { s.StepSearch(t, +1) })},
+			{Label: "Find Previous", Accelerator: "Shift+F3",
+				Click: withDoc(func(t *Tab) { s.StepSearch(t, -1) })},
+		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{Label: "Zoom In", Accelerator: "CmdOrCtrl+=",
 				Click: run(zoomIn(s))},
 			{Label: "Zoom Out", Accelerator: "CmdOrCtrl+-",
 				Click: run(zoomOut(s))},
-			{Label: "Actual Size", Accelerator: "CmdOrCtrl+0",
+			{Label: "Actual Size (100%)", Accelerator: "CmdOrCtrl+0",
 				Click: run(zoomReset(s))},
 			mygo.Separator(),
 			{Label: "Fit Width",
-				Click: withActive(func(t *Tab) { t.SetZoomMode(ZoomFitWidth) })},
+				Click: withDoc(func(t *Tab) { t.SetZoomMode(ZoomFitWidth) })},
 			{Label: "Fit Page",
-				Click: withActive(func(t *Tab) { t.SetZoomMode(ZoomFitPage) })},
-			{Label: "Rotate Clockwise",
-				Click: withActive(func(t *Tab) { t.RotateBy() })},
+				Click: withDoc(func(t *Tab) { t.SetZoomMode(ZoomFitPage) })},
 			mygo.Separator(),
-			{Label: "Toggle Sidebar",
+			{Label: "Rotate Clockwise", Accelerator: "CmdOrCtrl+]",
+				Click: withDoc(func(t *Tab) { t.RotateBy() })},
+			{Label: "Rotate Counterclockwise", Accelerator: "CmdOrCtrl+[",
+				Click: withDoc(func(t *Tab) { t.RotateCCW() })},
+			mygo.Separator(),
+			{Label: "Presentation", Accelerator: "CmdOrCtrl+L",
+				Click: run(s.TogglePresenting)},
+			{Label: "Toggle Sidebar", Accelerator: "CmdOrCtrl+B",
 				Click: run(func() { s.ToggleSidebar() })},
+			mygo.Separator(),
 			{Label: "Theme", Submenu: []*mygo.MenuItem{
 				themeItem("Follow System", "auto"),
-				themeItem("Dark", "dark"),
 				themeItem("Light", "light"),
+				themeItem("Dark", "dark"),
 			}},
 		}},
 		{Label: "Go", Submenu: []*mygo.MenuItem{
-			{Label: "Next Page", Accelerator: "PageDown",
-				Click: withActive(func(t *Tab) { t.Navigate(t.CurPage+1, 0) })},
 			{Label: "Previous Page", Accelerator: "PageUp",
-				Click: withActive(func(t *Tab) { t.Navigate(t.CurPage-1, 0) })},
+				Click: withDoc(func(t *Tab) { t.Navigate(t.CurPage-1, 0) })},
+			{Label: "Next Page", Accelerator: "PageDown",
+				Click: withDoc(func(t *Tab) { t.Navigate(t.CurPage+1, 0) })},
 			{Label: "First Page", Accelerator: "Home",
-				Click: withActive(func(t *Tab) { t.Navigate(0, 0) })},
+				Click: withDoc(func(t *Tab) { t.Navigate(0, 0) })},
 			{Label: "Last Page", Accelerator: "End",
-				Click: withActive(func(t *Tab) { t.Navigate(t.NumPages-1, 0) })},
+				Click: withDoc(func(t *Tab) { t.Navigate(t.NumPages-1, 0) })},
+			{Label: "Go to Page…", Accelerator: "CmdOrCtrl+G",
+				Click: withDoc(func(*Tab) { s.ToggleGoTo() })},
 			mygo.Separator(),
 			{Label: "Back", Accelerator: "Alt+Left",
-				Click: withActive(func(t *Tab) { t.Back() })},
+				Click: withDoc(func(t *Tab) { t.Back() })},
 			{Label: "Forward", Accelerator: "Alt+Right",
-				Click: withActive(func(t *Tab) { t.Forward() })},
+				Click: withDoc(func(t *Tab) { t.Forward() })},
 		}},
-
+		{Label: "Tools", Submenu: []*mygo.MenuItem{
+			{Label: "Highlight", Accelerator: "CmdOrCtrl+Shift+H",
+				Click: run(armAnnotTool(s, AnnotToolHighlight))},
+			{Label: "Underline", Accelerator: "CmdOrCtrl+Shift+U",
+				Click: run(armAnnotTool(s, AnnotToolUnderline))},
+			{Label: "Strikeout", Accelerator: "CmdOrCtrl+Shift+K",
+				Click: run(armAnnotTool(s, AnnotToolStrikeout))},
+			mygo.Separator(),
+			{Label: "Sticky Note",
+				Click: run(armAnnotTool(s, AnnotToolNote))},
+			{Label: "Square",
+				Click: run(armAnnotTool(s, AnnotToolSquare))},
+			{Label: "Text", Accelerator: "CmdOrCtrl+Shift+X",
+				Click: run(armAnnotTool(s, AnnotToolFreeText))},
+			mygo.Separator(),
+			{Label: "Annotation Bar",
+				Click: withDoc(func(t *Tab) { s.ToggleAnnotBar(t) })},
+			mygo.Separator(),
+			{Label: "OCR Current Page", Accelerator: "CmdOrCtrl+Shift+O",
+				Click: withDoc(func(t *Tab) { s.StartOCR(t) })},
+			mygo.Separator(),
+			{Label: "Command Palette…", Accelerator: "CmdOrCtrl+K",
+				Click: run(func() { s.ShowPalette = true })},
+		}},
+		// Minimize/Zoom and the open-windows list (macOS), ahead of Help.
+		{Role: mygo.RoleWindowMenu},
 		// The Help menu: the in-app updater's check and About.
 		{Label: "Help", Submenu: []*mygo.MenuItem{
 			{Label: "Check for Updates…", Click: run(CheckForUpdates)},
 			{Label: "About GoPDF", Click: run(ShowAbout)},
 		}},
-		// Minimize/Zoom and the open-windows list (macOS).
-		{Role: mygo.RoleWindowMenu},
 	})
 }

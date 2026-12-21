@@ -1,8 +1,10 @@
 # goPDF — Roadmap (post-v2 status: ALL ISSUES SHIPPED)
 
 > Status: the five tracked v2 issues below are implemented, reviewed
-> and merged to master (as of the 438b566 session). Deferred items listed
-> per issue remain the only open work.
+> and merged to master (as of the 438b566 session). Issues 8 and 9 (fit
+> modes, in-app updates) shipped in 0.2.x; issue 10 (OCR) and issue 11
+> (UI chrome coherence) merged as d771d83 and aca8ddb. Deferred items
+> listed per issue remain the only open work.
 
 The v1.0 MVP is complete (see PLAN.md). This file tracks the remaining
 features: the spec's v2.0 list plus the editing UX the vendored go-fitz
@@ -116,28 +118,38 @@ module; core work is testable on any platform, UI work is Windows-only.
    arrive in-app. Dismissed-while-checking niceties (an automatic
    startup check behind a settings toggle) stay deferred.
 
-10. **FreeText tool (type-on-page text)** - `feat/freetext-tool`. The
-   facade's existing AddFreeTextAsync exposed as a sixth annotation
-   tool, app layer only. The toolbar's Text button (after Square),
-   the palette's Annotate: Text and Ctrl+Shift+X arm it; a click lands
-   the default 220x36pt box at the click point (its anchor pulled back
-   from the page's far edges so a corner click lands a whole box), a
-   2pt+ drag the dragged rect (both clamped inside the page box), and
-   the inline editor (the note editor's pattern) commits through
-   AddFreeTextAsync with the same undo hook: Enter creates, empty text
-   cancels, Escape sweeps the placement away, undo deletes, redo
-   re-creates with the text. The letter T would collide with
-   ReopenClosedTab on Windows (ui.Cmd IS ui.Ctrl there), so the chord
-   is X. The existing-annot machinery needed nothing: the overlay,
-   hit-testing, delete and restore already cover FreeText.
-
+10. **OCR for scanned pages** - `feat/ocr`. Recognize the text of a
+    scanned (image-only) page through the OS OCR engine (Windows.Media.Ocr
+    on Windows), show the recognized text in a side panel with a copy
+    action, and make the action reachable from the command palette and the
+    chrome. See `.briefs/ocr.md` for the brief of record.
+11. **UI chrome coherence pass** - `feat/ui-polish`. Owner feedback: the
+    chrome is not logical enough and not user-friendly enough (button
+    placement, grouping, hierarchy, discoverability, cross-surface
+    consistency between toolbar, menus, status bar, panels and palette).
+    Design-led audit and restructure by the Neon design run; see
+    `.briefs/ui-polish-neon.md`.
+12. **FreeText tool (type-on-page text)** - `feat/freetext-tool`. The
+    facade's existing AddFreeTextAsync exposed as a sixth annotation
+    tool, app layer only. The annotation bar's Text button (after Square),
+    the palette's Annotate: Text and Ctrl+Shift+X arm it; a click lands
+    the default 220x36pt box at the click point (its anchor pulled back
+    from the page's far edges so a corner click lands a whole box), a
+    2pt+ drag the dragged rect (both clamped inside the page box), and
+    the inline editor (the note editor's pattern) commits through
+    AddFreeTextAsync with the same undo hook: Enter creates, empty text
+    cancels, Escape sweeps the placement away, undo deletes, redo
+    re-creates with the text. The letter T would collide with
+    ReopenClosedTab on Windows (ui.Cmd IS ui.Ctrl there), so the chord
+    is X. The existing-annot machinery needed nothing: the overlay,
+    hit-testing, delete and restore already cover FreeText.
 13. **Redone sticky notes stay visible** - `fix/sticky-note-restore-opacity`.
-   commitNote's hand-built undo snapshot carried a zero-value Opacity,
-   and RestoreEdit writes /CA for any value but 1, so a note undone and
-   redone came back with /CA 0 and painted its icon at zero alpha. The
-   snapshot now records the absent default, 1, the value the fork's
-   listings report for created notes, and the keyboard redo test pins
-   the restored note's opacity.
+    commitNote's hand-built undo snapshot carried a zero-value Opacity,
+    and RestoreEdit writes /CA for any value but 1, so a note undone and
+    redone came back with /CA 0 and painted its icon at zero alpha. The
+    snapshot now records the absent default, 1, the value the fork's
+    listings report for created notes, and the keyboard redo test pins
+    the restored note's opacity.
 
 Deferred (documented, not scheduled): smart dark-mode page inversion,
 installer polish across more locales.

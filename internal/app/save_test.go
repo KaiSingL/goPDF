@@ -21,6 +21,9 @@ import (
 func createSquareViaUI(t *testing.T, tt *ui.Tester, tab *Tab) {
 	t.Helper()
 	pumpToPage0(t, tt)
+	if err := tt.Click("Annotate"); err != nil {
+		t.Fatalf("annotate toggle: %v", err)
+	}
 	if err := tt.Click("Square"); err != nil {
 		t.Fatalf("square button: %v", err)
 	}

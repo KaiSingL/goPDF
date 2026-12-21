@@ -79,12 +79,14 @@ func (s *AppState) View(c *ui.Context) {
 		// the same chrome as the initial no-tabs state (tab strip, then
 		// straight to the launcher content). The go-to popover anchors to
 		// the toolbar's page indicator, so it builds only here, same frame.
-		indicator := toolbar(c, s) // C: back/forward, zoom, pages, search/print
+		indicator := toolbar(c, s) // C: sidebar, nav, zoom/fit, annotate/save, search/print/more
 		if s.ShowGoTo && indicator == (ui.Element{}) {
 			s.ShowGoTo = false // the tab went launcher (or away): the field goes
 		}
 		gotoField(c, s, indicator)
-		ui.Divider(c) // ─ under the toolbar
+		if indicator != (ui.Element{}) {
+			ui.Divider(c) // ─ under the toolbar (only when a toolbar built)
+		}
 
 		// Content: sidebar (C) beside the page area (B), which fills the
 		// rest, and — when toggled — the search results panel (D) on the
@@ -121,17 +123,26 @@ func (s *AppState) View(c *ui.Context) {
 
 			viewer(c, s) // B: the scrollable page area
 
-			// Right: search results, the same slide, around an open tab
-			// (a launcher tab keeps the panel available, as before).
-			hasTab := s.Active() != nil
-			wantSearch := s.ShowSearchPanel && hasTab
-			search := ui.Row(c.Key("search-slide")).Clip().FillHeight()
-			searchW := slidePanel(search, searchPanelWidth+1, wantSearch, hasTab)
-			searchMid := searchW > 0.5 && searchW < searchPanelWidth+1
-			search.Width(searchW).Children(func() {
-				if wantSearch || searchMid {
-					ui.Divider(c)     // │ between pages and the search panel
-					searchPanel(c, s) // D: right-side search results
+			// Right utility panel: one slot, one mode. Find and OCR share
+			// this slot (never a third column beside the sidebar): each
+			// opener sets its own flag and clears the other, so the content
+			// is whichever mode is on, with one shared slide and width. The
+			// content follows RightMode rather than the flags: the openers
+			// set it and close paths leave it alone, so a panel closing
+			// mid-glide glides out as itself instead of the other panel
+			// flashing in its place.
+			wantRight := (s.ShowSearchPanel || s.ShowOCRPanel) && hasDoc
+			right := ui.Row(c.Key("search-slide")).Clip().FillHeight()
+			rightW := slidePanel(right, searchPanelWidth+1, wantRight, hasDoc)
+			rightMid := rightW > 0.5 && rightW < searchPanelWidth+1
+			right.Width(rightW).Children(func() {
+				if wantRight || rightMid {
+					ui.Divider(c) // │ between pages and the right panel
+					if s.RightMode == RightOCR {
+						ocrPanel(c, s) // issue 10: OCR text
+					} else {
+						searchPanel(c, s) // D: right-side search results
+					}
 				}
 			})
 		})

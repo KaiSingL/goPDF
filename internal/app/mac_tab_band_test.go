@@ -28,7 +28,7 @@ func TestMacTabBandShowsStrip(t *testing.T) {
 	if !tt.HasText("New tab") {
 		t.Fatalf("mac band lost the + button; texts %q", tt.Texts())
 	}
-	for _, leaked := range []string{"File", "View", "Go"} {
+	for _, leaked := range []string{"File", "Edit", "View", "Go", "Tools", "Help"} {
 		if tt.HasText(leaked) {
 			t.Fatalf("inline menu %q leaked into the mac band; texts %q", leaked, tt.Texts())
 		}
@@ -65,7 +65,7 @@ func TestRootViewMergedBand(t *testing.T) {
 	if !tt.HasText("doc1.pdf") || !tt.HasText("New tab") {
 		t.Fatalf("root view lost the tab strip; texts %q", tt.Texts())
 	}
-	for _, leaked := range []string{"File", "View", "Go", "GoPDF"} {
+	for _, leaked := range []string{"File", "Edit", "View", "Go", "Tools", "Help", "GoPDF"} {
 		if tt.HasText(leaked) {
 			t.Fatalf("title band content %q leaked into the merged band; texts %q", leaked, tt.Texts())
 		}

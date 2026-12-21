@@ -27,7 +27,7 @@ func TestPresentationEnterExitRestores(t *testing.T) {
 
 	keyL := func() {
 		tt := ui.NewTester(s.View, 1200, 800)
-		tt.Key(ui.Ctrl, ui.KeyL)
+		tt.Key(ui.Cmd, ui.KeyL)
 	}
 	keyL()
 	if s.presentingTab() == nil {
@@ -49,6 +49,28 @@ func TestPresentationEnterExitRestores(t *testing.T) {
 	}
 	if tab.ZoomMode != ZoomCustom || tab.Zoom != 1.75 {
 		t.Fatalf("exit restored (%v, %v), want the exact pre-entry view", tab.ZoomMode, tab.Zoom)
+	}
+}
+
+// TestPresentationClearsRightPanelFlags: entering presentation clears the
+// raised panel flags (palette, Find, OCR, go-to) so none of them resurfaces
+// when presentation exits; the OCR flag is the one the issue-10 shared
+// right panel added, so it is asserted alongside its siblings.
+func TestPresentationClearsRightPanelFlags(t *testing.T) {
+	s := reproState(t, 2)
+	s.ShowPalette = true
+	s.ShowSearchPanel = true
+	s.ShowOCRPanel = true
+	s.ShowGoTo = true
+	s.StartPresenting()
+	if s.ShowPalette || s.ShowSearchPanel || s.ShowOCRPanel || s.ShowGoTo {
+		t.Fatalf("StartPresenting left panel flags: palette %v search %v ocr %v goto %v",
+			s.ShowPalette, s.ShowSearchPanel, s.ShowOCRPanel, s.ShowGoTo)
+	}
+	s.StopPresenting()
+	if s.ShowPalette || s.ShowSearchPanel || s.ShowOCRPanel || s.ShowGoTo {
+		t.Fatalf("StopPresenting restored panel flags: palette %v search %v ocr %v goto %v",
+			s.ShowPalette, s.ShowSearchPanel, s.ShowOCRPanel, s.ShowGoTo)
 	}
 }
 
@@ -177,7 +199,7 @@ func TestPresentationNumberJumpClamps(t *testing.T) {
 func TestPresentationGuardedWithoutDocument(t *testing.T) {
 	s := NewAppState()
 	tt := ui.NewTester(s.View, 1200, 800)
-	tt.Key(ui.Ctrl, ui.KeyL)
+	tt.Key(ui.Cmd, ui.KeyL)
 	if s.presentingTab() != nil {
 		t.Fatal("presentation started without a document")
 	}

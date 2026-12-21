@@ -13,6 +13,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -188,125 +189,204 @@ func rebuildPalette(s *AppState) {
 		palItems = append(palItems, entries...)
 	}
 
-	// Commands.
-	var cmds []paletteItem
-	cmd := func(label string, run func()) {
-		if match(label) {
-			cmds = append(cmds, paletteItem{section: "Commands", label: label, run: run})
+	// Commands: document actions first (only when a document is open),
+	// then file/tab actions, then app preferences and help at the bottom.
+	type scoredCmd struct {
+		item  paletteItem
+		score int
+	}
+	var scored []scoredCmd
+	cmd := func(label, detail string, run func()) {
+		if sc, ok := fuzzyScore(q, label); ok {
+			scored = append(scored, scoredCmd{
+				item:  paletteItem{section: "Commands", label: label, detail: detail, run: run},
+				score: sc,
+			})
 		}
 	}
-	// The theme modes as explicit commands (the status bar button keeps
-	// the cycle): each applies through SetThemeMode, like the View menu's
-	// Theme submenu.
-	cmd("Theme: Follow System", func() { SetThemeMode("auto") })
-	cmd("Theme: Dark", func() { SetThemeMode("dark") })
-	cmd("Theme: Light", func() { SetThemeMode("light") })
-	cmd("Toggle Sidebar", func() { s.ToggleSidebar() })
-	cmd("Zoom In", func() {
-		if t := s.Active(); t != nil {
-			t.ZoomIn()
-		}
-	})
-	cmd("Zoom Out", func() {
-		if t := s.Active(); t != nil {
-			t.ZoomOut()
-		}
-	})
-	cmd("Actual Size (100%)", func() {
-		if t := s.Active(); t != nil {
-			t.SetZoom(1)
-		}
-	})
-	cmd("Check for Updates", CheckForUpdates)
-	cmd("About GoPDF", ShowAbout)
-	cmd("Rotate Clockwise", func() {
-		if t := s.Active(); t != nil {
-			t.RotateBy()
-		}
-	})
-	// Presentation (present.go): toggles on the active document; in the
-	// slide view the palette does not build, so this is entry only.
-	cmd("Presentation", s.TogglePresenting)
-	// Annotation tools (annotate.go, issue 3): only while the active tab
-	// permits them; the run closures re-check at execution time.
-	if at := s.Active(); at != nil && at.CanAnnotate() {
-		for _, k := range []AnnotToolKind{AnnotToolHighlight, AnnotToolUnderline, AnnotToolStrikeout,
-			AnnotToolNote, AnnotToolSquare, AnnotToolFreeText} {
-			kind := k
-			cmd("Annotate: "+annotToolLabel(kind), func() {
-				if cur := s.Active(); cur != nil && cur.Doc != nil && cur.CanAnnotate() {
-					s.ToggleAnnotTool(cur, kind)
+
+	doc := activeDoc(s)
+	if doc != nil {
+		cmd("Find in Document", shortcutLabel(ui.Cmd, "F"), func() { s.openSearchPanel() })
+		cmd("Go to Page…", shortcutLabel(ui.Cmd, "G"), func() {
+			if activeDoc(s) != nil {
+				s.ToggleGoTo()
+			}
+		})
+		if doc.Dirty {
+			cmd("Save", shortcutLabel(ui.Cmd, "S"), func() {
+				if cur := activeDoc(s); cur != nil {
+					s.saveTab(cur)
 				}
 			})
 		}
-		// Undo/redo (undo.go, issue 6) sit with the tools they revert;
-		// the run closures re-check at execution time.
-		cmd("Undo", func() {
-			if cur := s.Active(); cur != nil {
-				s.Undo(cur)
+		cmd("Save As…", shortcutLabel(ui.Cmd|ui.Shift, "S"), func() { s.saveActiveAs() })
+		if doc.CanPrint() {
+			cmd("Print…", shortcutLabel(ui.Cmd, "P"), PrintActive)
+		}
+		cmd("Zoom In", shortcutLabel(ui.Cmd, "="), zoomIn(s))
+		cmd("Zoom Out", shortcutLabel(ui.Cmd, "-"), zoomOut(s))
+		cmd("Actual Size (100%)", shortcutLabel(ui.Cmd, "0"), zoomReset(s))
+		cmd("Fit Width", "", func() {
+			if cur := activeDoc(s); cur != nil {
+				cur.SetZoomMode(ZoomFitWidth)
 			}
 		})
-		cmd("Redo", func() {
-			if cur := s.Active(); cur != nil {
-				s.Redo(cur)
+		cmd("Fit Page", "", func() {
+			if cur := activeDoc(s); cur != nil {
+				cur.SetZoomMode(ZoomFitPage)
 			}
+		})
+		cmd("Rotate Clockwise", shortcutLabel(ui.Cmd, "]"), func() {
+			if cur := activeDoc(s); cur != nil {
+				cur.RotateBy()
+			}
+		})
+		cmd("Rotate Counterclockwise", shortcutLabel(ui.Cmd, "["), func() {
+			if cur := activeDoc(s); cur != nil {
+				cur.RotateCCW()
+			}
+		})
+		cmd("Presentation", shortcutLabel(ui.Cmd, "L"), s.TogglePresenting)
+		cmd("OCR Current Page", shortcutLabel(ui.Cmd|ui.Shift, "O"), func() {
+			if cur := activeDoc(s); cur != nil {
+				s.StartOCR(cur)
+			}
+		})
+		cmd("Toggle Sidebar", shortcutLabel(ui.Cmd, "B"), func() { s.ToggleSidebar() })
+		if doc.CanAnnotate() {
+			cmd("Annotation Bar", "", func() {
+				if cur := activeDoc(s); cur != nil && cur.CanAnnotate() {
+					s.ToggleAnnotBar(cur)
+				}
+			})
+			annotShortcuts := map[AnnotToolKind]string{
+				AnnotToolHighlight: shortcutLabel(ui.Cmd|ui.Shift, "H"),
+				AnnotToolUnderline: shortcutLabel(ui.Cmd|ui.Shift, "U"),
+				AnnotToolStrikeout: shortcutLabel(ui.Cmd|ui.Shift, "K"),
+				AnnotToolFreeText:  shortcutLabel(ui.Cmd|ui.Shift, "X"),
+			}
+			for _, k := range []AnnotToolKind{AnnotToolHighlight, AnnotToolUnderline, AnnotToolStrikeout,
+				AnnotToolNote, AnnotToolSquare, AnnotToolFreeText} {
+				kind := k
+				cmd("Annotate: "+annotToolLabel(kind), annotShortcuts[kind], func() {
+					if cur := activeDoc(s); cur != nil && cur.CanAnnotate() {
+						s.ToggleAnnotTool(cur, kind)
+					}
+				})
+			}
+			if doc.CanUndo() {
+				cmd("Undo", shortcutLabel(ui.Cmd, "Z"), func() {
+					if cur := activeDoc(s); cur != nil {
+						s.Undo(cur)
+					}
+				})
+			}
+			if doc.CanRedo() {
+				cmd("Redo", shortcutLabel(ui.Cmd, "Y"), func() {
+					if cur := activeDoc(s); cur != nil {
+						s.Redo(cur)
+					}
+				})
+			}
+		}
+		cmd("Reload Document", shortcutLabel(ui.Cmd, "R"), func() {
+			if cur := activeDoc(s); cur != nil {
+				cur.Reload()
+			}
+		})
+		cmd("Document Properties", shortcutLabel(ui.Cmd, "I"), func() {
+			if activeDoc(s) != nil {
+				s.ShowProperties = true
+			}
+		})
+		if len(doc.History) > 0 {
+			cmd("Back", shortcutLabel(ui.Alt, "Left"), func() {
+				if cur := activeDoc(s); cur != nil {
+					cur.Back()
+				}
+			})
+		}
+		if len(doc.Future) > 0 {
+			cmd("Forward", shortcutLabel(ui.Alt, "Right"), func() {
+				if cur := activeDoc(s); cur != nil {
+					cur.Forward()
+				}
+			})
+		}
+	}
+
+	// File and tab actions.
+	cmd("Open…", shortcutLabel(ui.Cmd, "O"), OpenFilePicker)
+	cmd("New Tab", shortcutLabel(ui.Cmd, "T"), func() { s.NewEmptyTab() })
+	if len(s.ClosedPaths) > 0 {
+		cmd("Reopen Closed Tab", shortcutLabel(ui.Cmd|ui.Shift, "T"), func() { s.ReopenClosedTab() })
+	}
+	if s.Active() != nil {
+		cmd("Close Tab", shortcutLabel(ui.Cmd, "W"), func() { s.CloseActiveTab() })
+	}
+
+	// App preferences and help (always reachable, ordered after document actions).
+	cmd("Theme: Follow System", "", func() { SetThemeMode("auto") })
+	cmd("Theme: Light", "", func() { SetThemeMode("light") })
+	cmd("Theme: Dark", "", func() { SetThemeMode("dark") })
+	cmd("Check for Updates", "", CheckForUpdates)
+	cmd("About GoPDF", "", ShowAbout)
+
+	if q != "" {
+		slices.SortStableFunc(scored, func(a, b scoredCmd) int {
+			return b.score - a.score
 		})
 	}
-	cmd("Close Tab", func() { s.CloseActiveTab() })
-	// Saving (save.go, issue 3): Save only while there is something to
-	// write; the run closures re-check at execution time.
-	if at := s.Active(); at != nil && at.Dirty {
-		cmd("Save Document", func() {
-			if cur := s.Active(); cur != nil && cur.Doc != nil {
-				s.saveTab(cur)
-			}
-		})
-	}
-	if at := s.Active(); at != nil && at.Doc != nil {
-		cmd("Save As…", func() { s.saveActiveAs() })
+	cmds := make([]paletteItem, len(scored))
+	for i, sc := range scored {
+		cmds[i] = sc.item
 	}
 	addSection("Commands", cmds)
 
-	// Pages: a "Page N" jump when the query is a number, and stepping.
+	// Pages: a "Page N" jump when the query is a number, and stepping
+	// (shown only while a document is open).
 	var pages []paletteItem
-	if n, err := strconv.Atoi(strings.TrimSpace(q)); err == nil && n >= 1 {
-		page := n
-		pages = append(pages, paletteItem{section: "Pages", label: "Page " + strconv.Itoa(page),
-			detail: "Go to page", run: func() {
-				if t := s.Active(); t != nil {
-					t.Navigate(page-1, 0)
-				}
-			}})
-	}
-	if match("Next Page") {
-		pages = append(pages, paletteItem{section: "Pages", label: "Next Page", detail: "PageDown",
-			run: func() {
-				if t := s.Active(); t != nil {
-					t.Navigate(t.CurPage+1, 0)
-				}
-			}})
-	}
-	if match("Previous Page") {
-		pages = append(pages, paletteItem{section: "Pages", label: "Previous Page", detail: "PageUp",
-			run: func() {
-				if t := s.Active(); t != nil {
-					t.Navigate(t.CurPage-1, 0)
-				}
-			}})
+	if doc != nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(q)); err == nil && n >= 1 {
+			page := n
+			pages = append(pages, paletteItem{section: "Pages", label: "Page " + strconv.Itoa(page),
+				detail: "Go to page", run: func() {
+					if cur := activeDoc(s); cur != nil {
+						cur.Navigate(page-1, 0)
+					}
+				}})
+		}
+		if match("Previous Page") {
+			pages = append(pages, paletteItem{section: "Pages", label: "Previous Page", detail: "Page Up",
+				run: prevPage(s)})
+		}
+		if match("Next Page") {
+			pages = append(pages, paletteItem{section: "Pages", label: "Next Page", detail: "Page Down",
+				run: nextPage(s)})
+		}
+		if match("First Page") {
+			pages = append(pages, paletteItem{section: "Pages", label: "First Page", detail: "Home",
+				run: firstPage(s)})
+		}
+		if match("Last Page") {
+			pages = append(pages, paletteItem{section: "Pages", label: "Last Page", detail: "End",
+				run: lastPage(s)})
+		}
 	}
 	addSection("Pages", pages)
 
-	// Outline of the active tab, flattened, page-less entries dropped.
+	// Outline of the active document, flattened, page-less entries dropped.
 	var outline []paletteItem
-	if t := s.Active(); t != nil {
-		for _, e := range flattenOutline(t.Outline, 0, maxPaletteOutline) {
+	if doc != nil {
+		for _, e := range flattenOutline(doc.Outline, 0, maxPaletteOutline) {
 			if e.title == "" || !match(e.title) {
 				continue
 			}
 			page := e.page
 			outline = append(outline, paletteItem{section: "Outline", label: e.title,
 				detail: "Page " + strconv.Itoa(page+1), run: func() {
-					if cur := s.Active(); cur != nil {
+					if cur := activeDoc(s); cur != nil {
 						cur.Navigate(page, 0)
 					}
 				}})

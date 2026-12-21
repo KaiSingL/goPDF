@@ -53,34 +53,115 @@ var modKey = func() string {
 	return "Ctrl"
 }()
 
+// shortcutLabel formats a modifier+key chord for tooltips, palette
+// details and launcher hints: ⌘S / ⌘⇧H / ⌥← on macOS, Ctrl+S /
+// Ctrl+Shift+H / Alt+Left on Windows and Linux.
+func shortcutLabel(mods ui.Modifiers, key string) string {
+	if runtime.GOOS == "darwin" {
+		var b strings.Builder
+		if mods&ui.Ctrl != 0 && ui.Cmd != ui.Ctrl {
+			b.WriteString("⌃")
+		}
+		if mods&ui.Alt != 0 {
+			b.WriteString("⌥")
+		}
+		if mods&ui.Shift != 0 {
+			b.WriteString("⇧")
+		}
+		if mods&ui.Cmd != 0 {
+			b.WriteString("⌘")
+		}
+		b.WriteString(key)
+		return b.String()
+	}
+	var parts []string
+	if mods&ui.Cmd != 0 || mods&ui.Ctrl != 0 {
+		parts = append(parts, "Ctrl")
+	}
+	if mods&ui.Alt != 0 {
+		parts = append(parts, "Alt")
+	}
+	if mods&ui.Shift != 0 {
+		parts = append(parts, "Shift")
+	}
+	parts = append(parts, key)
+	return strings.Join(parts, "+")
+}
+
+// openSearchPanel opens the right-side search panel and focuses its input
+// when a document tab is active.
+func (s *AppState) openSearchPanel() {
+	if t := s.Active(); t == nil || t.IsEmpty() {
+		return
+	}
+	s.ShowOCRPanel = false  // one right panel, one mode (view.go)
+	s.RightMode = RightFind // the slot's content, sticky through the exit glide
+	s.ShowSearchPanel = true
+	SearchFocus = fmt.Sprintf("search-%d", searchFocusSeq.Add(1))
+}
+
 // shortcuts declares the window-scope keyboard bindings (spec §5). The
 // primary modifier is ui.Cmd: Command on macOS, Ctrl elsewhere (per its
 // definition in the pinned source), so one declaration serves both.
 func shortcuts(c *ui.Context, s *AppState) {
 	c.OnShortcut(ui.Cmd, ui.KeyO, openFilePicker)
-
+	c.OnShortcut(ui.Cmd, ui.KeyT, func() { s.NewEmptyTab() })
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() { s.ReopenClosedTab() })
 	c.OnShortcut(ui.Cmd, ui.KeyW, func() { s.CloseActiveTab() })
 	c.OnShortcut(ui.Cmd, ui.KeyP, PrintActive)
-
-	// Presentation (present.go): Ctrl+L enters on the active document or
-	// leaves if already presenting. In the slide view, presentView's own
-	// shortcut set replaces this one, so the same chord exits.
-	c.OnShortcut(ui.Ctrl, ui.KeyL, s.TogglePresenting)
-
-	// Ctrl+F opens the search panel AND stores a fresh focus token, which
-	// the panel's field (searchpanel.go) FocusBinds to: the panel opens
-	// already focused, so typing starts immediately.
-	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
-		s.ShowSearchPanel = true
-		SearchFocus = fmt.Sprintf("search-%d", searchFocusSeq.Add(1))
+	c.OnShortcut(ui.Cmd, ui.KeyR, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			t.Reload()
+		}
+	})
+	c.OnShortcut(ui.Cmd, ui.KeyI, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			s.ShowProperties = !s.ShowProperties
+		}
+	})
+	c.OnShortcut(ui.Cmd, ui.KeyB, func() { s.ToggleSidebar() })
+	c.OnShortcut(ui.Cmd, ui.KeyG, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			s.ToggleGoTo()
+		}
 	})
 
-	// Zoom: Ctrl+= / Ctrl++ (Shift+=) in, Ctrl+- out, Ctrl+0 reset.
+	// Presentation (present.go): Cmd/Ctrl+L enters on the active document
+	// or leaves if already presenting. In the slide view, presentView's
+	// own shortcut set replaces this one, so the same chord exits.
+	c.OnShortcut(ui.Cmd, ui.KeyL, s.TogglePresenting)
+
+	// Cmd/Ctrl+F opens the search panel AND stores a fresh focus token,
+	// which the panel's field (searchpanel.go) FocusBinds to: the panel
+	// opens already focused, so typing starts immediately.
+	c.OnShortcut(ui.Cmd, ui.KeyF, func() { s.openSearchPanel() })
+
+	// OCR (issue 10): Cmd/Ctrl+Shift+O recognizes the active tab's current
+	// page and shows the text in the right panel (clearing Find). No-ops
+	// on a launcher tab (StartOCR checks Doc/NumPages).
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyO, func() {
+		if t := s.Active(); t != nil {
+			s.StartOCR(t)
+		}
+	})
+
+	// Zoom: Cmd/Ctrl+= / + in, Cmd/Ctrl+- out, Cmd/Ctrl+0 reset.
 	c.OnShortcut(ui.Cmd, ui.KeyEqual, zoomIn(s))
 	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, zoomIn(s))
 	c.OnShortcut(ui.Cmd, ui.KeyMinus, zoomOut(s))
 	c.OnShortcut(ui.Cmd, ui.Key0, zoomReset(s))
+
+	// Rotation: Cmd/Ctrl+] clockwise, Cmd/Ctrl+[ counterclockwise.
+	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			t.RotateBy()
+		}
+	})
+	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			t.RotateCCW()
+		}
+	})
 
 	// Text selection (selection.go): Ctrl+C copies the viewer selection.
 	// A focused text input takes Ctrl+C first for its own copy — this is
@@ -99,62 +180,72 @@ func shortcuts(c *ui.Context, s *AppState) {
 		c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyD, func() { DebugDumpViewer() })
 	}
 
-	// Page turns and jumps. Left/Right turn pages too: focused text inputs
-	// take the arrows first for the caret and focused tree items to
-	// open/close (editor.wants / arrows() in the pinned source), so these
-	// fire when the reader itself has the keyboard. Declaring the shortcut
-	// also claims the keys before the engine's arrow-to-scroll fallback.
+	// Page turns, jumps, and history back/forward. Left/Right turn pages
+	// too: focused text inputs take the arrows first for the caret and
+	// focused tree items to open/close, so these fire when the reader
+	// itself has the keyboard. Alt+Left / Alt+Right walk per-tab history
+	// (matching Go > Back / Forward).
 	c.OnShortcut(0, ui.KeyPageDown, nextPage(s))
 	c.OnShortcut(0, ui.KeyPageUp, prevPage(s))
 	c.OnShortcut(0, ui.KeyRight, nextPage(s))
 	c.OnShortcut(0, ui.KeyLeft, prevPage(s))
 	c.OnShortcut(0, ui.KeyHome, firstPage(s))
 	c.OnShortcut(0, ui.KeyEnd, lastPage(s))
+	c.OnShortcut(ui.Alt, ui.KeyLeft, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			t.Back()
+		}
+	})
+	c.OnShortcut(ui.Alt, ui.KeyRight, func() {
+		if t := s.Active(); t != nil && !t.IsEmpty() {
+			t.Forward()
+		}
+	})
 
 	// Command palette and in-document search stepping.
 	c.OnShortcut(ui.Cmd, ui.KeyK, func() { s.ShowPalette = !s.ShowPalette })
 	c.OnShortcut(0, ui.KeyF3, func() { s.StepSearch(s.Active(), +1) })
 	c.OnShortcut(ui.Shift, ui.KeyF3, func() { s.StepSearch(s.Active(), -1) })
 
-	// Annotation tools (annotate.go, issue 3): Ctrl+Shift+H/U/K arm a
+	// Annotation tools (annotate.go, issue 3): Cmd/Ctrl+Shift+H/U/K arm a
 	// markup mode the next finished text selection consumes. All three
 	// are clear of every other binding (checked against this file and
-	// the menus: Ctrl+K alone is the palette); they no-op for tabs that
-	// deny PermAnnotate.
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyH, armAnnotTool(s, AnnotToolHighlight))
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyU, armAnnotTool(s, AnnotToolUnderline))
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyK, armAnnotTool(s, AnnotToolStrikeout))
+	// the menus: Cmd/Ctrl+K alone is the palette); they no-op for tabs
+	// that deny PermAnnotate.
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyH, armAnnotTool(s, AnnotToolHighlight))
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyU, armAnnotTool(s, AnnotToolUnderline))
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyK, armAnnotTool(s, AnnotToolStrikeout))
 
-	// The free-text tool (annotate.go, issue 10) takes Ctrl+Shift+X. T
+	// The free-text tool (annotate.go, issue 12) takes Cmd/Ctrl+Shift+X. T
 	// would be the natural letter for a Text tool, but ui.Cmd IS ui.Ctrl
-	// on Windows (the pinned mygo v0.11.1 source defines Cmd as Ctrl
-	// everywhere but macOS), and Ctrl+Shift+T is ReopenClosedTab above:
-	// the chord would collide on the platform the app ships on. X is
-	// clear of every other binding in this file and of the menus, and
-	// like the markup chords it no-ops for tabs that deny PermAnnotate.
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyX, armAnnotTool(s, AnnotToolFreeText))
+	// on Windows (the pinned mygo source defines Cmd as Ctrl everywhere
+	// but macOS), and Cmd/Ctrl+Shift+T is ReopenClosedTab above: the chord
+	// would collide on the platform the app ships on. X is clear of every
+	// other binding in this file and of the menus, and like the markup
+	// chords it no-ops for tabs that deny PermAnnotate.
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyX, armAnnotTool(s, AnnotToolFreeText))
 
-	// Saving (save.go): Ctrl+S same-path, Ctrl+Shift+S Save-As through
-	// the native picker. Both are clear of every other binding.
-	c.OnShortcut(ui.Ctrl, ui.KeyS, func() {
+	// Saving (save.go): Cmd/Ctrl+S same-path, Cmd/Ctrl+Shift+S Save-As
+	// through the native picker.
+	c.OnShortcut(ui.Cmd, ui.KeyS, func() {
 		if t := s.Active(); t != nil {
 			s.saveTab(t)
 		}
 	})
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyS, func() { s.saveActiveAs() })
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyS, func() { s.saveActiveAs() })
 
 	// Undo/redo (undo.go, issue 6): annotation edits only — the entry
 	// points no-op without the annotate permission, a drainable stack or
-	// while a mutation is mid-flight. Ctrl+Shift+Z is the second redo
-	// chord beside Ctrl+Y; all three are clear of every other binding,
-	// and a modal's own key scope (note editor, palette, annot panel)
-	// takes the keys first, so typing there never edits the document.
-	c.OnShortcut(ui.Ctrl, ui.KeyZ, func() { s.Undo(s.Active()) })
-	c.OnShortcut(ui.Ctrl, ui.KeyY, func() { s.Redo(s.Active()) })
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() { s.Redo(s.Active()) })
+	// while a mutation is mid-flight. Cmd/Ctrl+Shift+Z is the second redo
+	// chord beside Cmd/Ctrl+Y; a modal's own key scope (note editor,
+	// palette, annot panel) takes the keys first, so typing there never
+	// edits the document.
+	c.OnShortcut(ui.Cmd, ui.KeyZ, func() { s.Undo(s.Active()) })
+	c.OnShortcut(ui.Cmd, ui.KeyY, func() { s.Redo(s.Active()) })
+	c.OnShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() { s.Redo(s.Active()) })
 
-	// Escape closes the palette, else the search panel, else the go-to
-	// row, else disarms a pending annotation tool (and any of its
+	// Escape closes the palette, else the right panel (search, then OCR),
+	// else the go-to row, else disarms a pending annotation tool (and any of its
 	// in-flight gestures), else clears a text selection (one binding: a
 	// duplicate would shadow whichever registered first). While the
 	// palette's modal shows, window shortcuts wait and the modal closes
@@ -169,6 +260,8 @@ func shortcuts(c *ui.Context, s *AppState) {
 			s.ShowPalette = false
 		case s.ShowSearchPanel:
 			s.ShowSearchPanel = false
+		case s.ShowOCRPanel:
+			s.ShowOCRPanel = false
 		case s.ShowGoTo:
 			s.ShowGoTo = false
 		default:
@@ -308,7 +401,7 @@ func PrintActive() {
 			return
 		}
 		t := current.Active()
-		if t == nil || t.Doc == nil {
+		if t == nil || t.Doc == nil || !t.CanPrint() {
 			return
 		}
 		doc, name := t.Doc, t.Title
