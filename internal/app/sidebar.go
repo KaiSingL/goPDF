@@ -323,8 +323,8 @@ func thumbContextMenu(m *ui.Menu, s *AppState, t *Tab, p int) {
 	}
 	n := len(target)
 	canDelete := canEdit && t.NumPages > 1 && n > 0 && n < t.NumPages
-	canUp := canEdit && t.NumPages > 1 && n < t.NumPages && !isNoopMove(t.NumPages, target, max(0, target[0]-1))
-	canDown := canEdit && t.NumPages > 1 && n < t.NumPages && !isNoopMove(t.NumPages, target, min(t.NumPages, target[n-1]+2))
+	canUp := canEdit && t.NumPages > 1 && n < t.NumPages && !pdf.IsNoopMove(t.NumPages, target, max(0, target[0]-1))
+	canDown := canEdit && t.NumPages > 1 && n < t.NumPages && !pdf.IsNoopMove(t.NumPages, target, min(t.NumPages, target[n-1]+2))
 
 	prep := func() { t.EnsureContextPage(p) }
 

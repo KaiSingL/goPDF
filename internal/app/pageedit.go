@@ -293,7 +293,7 @@ func (t *Tab) CanMoveSelectedPagesUp() bool {
 		return false
 	}
 	target := max(0, sel[0]-1)
-	return !isNoopMove(t.NumPages, sel, target)
+	return !pdf.IsNoopMove(t.NumPages, sel, target)
 }
 
 // CanMoveSelectedPagesDown reports whether moving the current selection
@@ -307,38 +307,7 @@ func (t *Tab) CanMoveSelectedPagesDown() bool {
 		return false
 	}
 	target := min(t.NumPages, sel[len(sel)-1]+2)
-	return !isNoopMove(t.NumPages, sel, target)
-}
-
-func isNoopMove(n int, uniqueAsc []int, insertBefore int) bool {
-	inMoved := make([]bool, n)
-	for _, p := range uniqueAsc {
-		inMoved[p] = true
-	}
-	idx := 0
-	for i := 0; i < insertBefore; i++ {
-		if !inMoved[i] {
-			if i != idx {
-				return false
-			}
-			idx++
-		}
-	}
-	for _, p := range uniqueAsc {
-		if p != idx {
-			return false
-		}
-		idx++
-	}
-	for i := insertBefore; i < n; i++ {
-		if !inMoved[i] {
-			if i != idx {
-				return false
-			}
-			idx++
-		}
-	}
-	return true
+	return !pdf.IsNoopMove(t.NumPages, sel, target)
 }
 
 // ---- Page organization actions ------------------------------------------
@@ -355,7 +324,7 @@ func (s *AppState) OrganizePages() {
 // RotateSelectedPages rotates the selected pages (or CurPage) by delta
 // degrees clockwise (+90 or -90) inside the PDF document itself.
 func (s *AppState) RotateSelectedPages(t *Tab, delta int) {
-	if !t.pageEditReady() {
+	if !t.pageEditReady() || delta%90 != 0 || delta%360 == 0 {
 		return
 	}
 	sel := t.SelectedPages()
@@ -462,6 +431,9 @@ func (s *AppState) MoveSelectedPagesDown(t *Tab) {
 }
 
 func (s *AppState) movePagesTo(t *Tab, sel []int, insertBefore int) {
+	if pdf.IsNoopMove(t.NumPages, sel, insertBefore) {
+		return
+	}
 	beforeCount := 0
 	for _, p := range sel {
 		if p < insertBefore {
@@ -591,6 +563,10 @@ func (s *AppState) StartExtractPages(t *Tab) {
 			if cur == nil || cur.Doc == nil {
 				return
 			}
+			if cur.PageEdit.Busy {
+				s.StatusNotice = fmt.Sprintf("%s: wait for the current page edit to finish before extracting", filepath.Base(cur.Path))
+				return
+			}
 			s.ExtractPagesTo(cur, pages, outPath)
 		})
 	}()
@@ -600,6 +576,10 @@ func (s *AppState) StartExtractPages(t *Tab) {
 // Does not mutate t or set Tab.Dirty. Exposed for headless tests.
 func (s *AppState) ExtractPagesTo(t *Tab, pages []int, outPath string) {
 	if t == nil || t.Doc == nil || !t.CanExtractPages() || len(pages) == 0 {
+		return
+	}
+	if t.PageEdit.Busy {
+		s.StatusNotice = fmt.Sprintf("%s: wait for the current page edit to finish before extracting", filepath.Base(t.Path))
 		return
 	}
 	tabID, doc, count := t.ID, t.Doc, len(pages)
@@ -655,6 +635,9 @@ func (s *AppState) pageEditDone(t *Tab, what string, clearHistory bool, onSucces
 			cur.PageEdit.Busy = false
 			if err != nil {
 				if errors.Is(err, pdf.ErrResyncFailed) {
+					cur.NumPages = cur.Doc.NumPages()
+					cur.Outline = cur.Doc.Outline()
+					cur.CurPage = clampInt(cur.CurPage, 0, max(0, cur.NumPages-1))
 					cur.Dirty = true
 					cur.Reload()
 					clearTabThumbState(cur.ID)
@@ -667,6 +650,7 @@ func (s *AppState) pageEditDone(t *Tab, what string, clearHistory bool, onSucces
 				return
 			}
 
+			isActive := s.Active() == cur
 			cur.NumPages = cur.Doc.NumPages()
 			cur.Outline = cur.Doc.Outline()
 			if onSuccess != nil {
@@ -674,8 +658,10 @@ func (s *AppState) pageEditDone(t *Tab, what string, clearHistory bool, onSucces
 			}
 			cur.CurPage = clampInt(cur.CurPage, 0, max(0, cur.NumPages-1))
 			cur.Dirty = true
-			s.StatusNotice = ""
-			s.ShowGoTo = false
+			if isActive {
+				s.StatusNotice = ""
+				s.ShowGoTo = false
+			}
 
 			// Clear annotation undo/redo and transient overlays: page
 			// index shifts or /Rotate changes invalidate stored page
@@ -683,8 +669,14 @@ func (s *AppState) pageEditDone(t *Tab, what string, clearHistory bool, onSucces
 			cur.Annot.Undo = nil
 			cur.Annot.Redo = nil
 			cur.Annot.SelOpen = false
+			cur.Annot.SelID = 0
+			cur.Annot.SelPage = 0
+			cur.Annot.SelType = ""
+			cur.Annot.SelText = ""
 			cur.Annot.NoteOpen = false
+			cur.Annot.NoteDraft = ""
 			cur.Annot.FreeTextOpen = false
+			cur.Annot.FreeTextDraft = ""
 			cur.Annot.SquareDrag = false
 			cur.Annot.FreeTextDrag = false
 
@@ -693,13 +685,15 @@ func (s *AppState) pageEditDone(t *Tab, what string, clearHistory bool, onSucces
 			cur.ClearSelection()
 			cur.OCR = OCRState{gen: cur.OCR.gen + 1}
 
-			// Drop stale text index and search hits; re-run search if
-			// the Find panel is currently open with a query.
+			// Drop stale text index and search hits; only re-run search
+			// when this tab is still active and Find is open, so a
+			// background tab never strands Search.Running=true behind
+			// RunSearch's active-tab check.
 			cur.SetIndex(nil)
 			cur.Search.Hits = nil
 			cur.Search.Current = -1
 			cur.Search.Running = false
-			if s.ShowSearchPanel && cur.Search.Query != "" {
+			if isActive && s.ShowSearchPanel && cur.Search.Query != "" {
 				s.RunSearch(cur)
 			} else {
 				cur.Search.Query = ""

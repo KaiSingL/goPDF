@@ -375,7 +375,7 @@ func (t *Tab) noteRect() fitz.Rect {
 // commitNote creates the sticky note from the editor's text and closes
 // it; an empty text cancels with nothing created.
 func (s *AppState) commitNote(t *Tab) {
-	if t == nil || !t.Annot.NoteOpen {
+	if t == nil || !t.Annot.NoteOpen || t.PageEdit.Busy {
 		return
 	}
 	t.Annot.NoteOpen = false
@@ -506,6 +506,9 @@ func (s *AppState) CommitSquareDrag(t *Tab) {
 		return
 	}
 	t.Annot.SquareDrag = false
+	if t.PageEdit.Busy {
+		return
+	}
 	x0, y0, x1, y1 := t.squareRectPts()
 	if x1-x0 < 2 && y1-y0 < 2 {
 		return // a click, not a drag: retry
@@ -672,7 +675,7 @@ func freeTextEditorPanel(c *ui.Context, s *AppState, t *Tab) {
 // absent /CA is 1, so RestoreEdit re-creates it without one) — the
 // square's rule; a zero opacity here would restore an invisible annot.
 func (s *AppState) commitFreeText(t *Tab) {
-	if t == nil || !t.Annot.FreeTextOpen {
+	if t == nil || !t.Annot.FreeTextOpen || t.PageEdit.Busy {
 		return
 	}
 	t.Annot.FreeTextOpen = false
@@ -880,7 +883,7 @@ func (s *AppState) selectAnnot(t *Tab, page int, a *pdf.PageAnnot) {
 // undo entry can re-create it verbatim (undo.go); a selection missing
 // from the listing deletes without an undo record.
 func (s *AppState) deleteSelectedAnnot(t *Tab) {
-	if t == nil || t.Doc == nil || !t.Annot.SelOpen || t.Annot.SelID == 0 {
+	if t == nil || t.Doc == nil || !t.Annot.SelOpen || t.Annot.SelID == 0 || t.PageEdit.Busy {
 		return
 	}
 	t.Annot.SelOpen = false
@@ -979,7 +982,7 @@ func hitQuads(rects []pdf.HitRect) []fitz.Quad {
 // own rendered appearance takes over.
 func (s *AppState) maybeCreateMarkup(t *Tab) {
 	k := t.Annot.Tool
-	if !k.Markup() || t.Doc == nil || !t.Sel.Active || t.Sel.Dragging ||
+	if !k.Markup() || t.Doc == nil || t.PageEdit.Busy || !t.Sel.Active || t.Sel.Dragging ||
 		!t.Sel.resolved || len(t.Sel.Quads) == 0 {
 		return
 	}
