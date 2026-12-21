@@ -8,6 +8,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/gen2brain/go-fitz"
 	"gopdf/internal/pdf"
 )
 
@@ -674,5 +676,322 @@ func TestPageEditPaletteAndMenusParity(t *testing.T) {
 	}
 	if !slices.Equal(macPages, wantMac) {
 		t.Fatalf("macOS Tools > Pages = %q, want %q", macPages, wantMac)
+	}
+}
+
+func TestAnnotMutationsBlockedWhilePageEditBusy(t *testing.T) {
+	s := reproState(t, 2)
+	tab := s.Active()
+	tt := ui.NewTester(s.View, 1200, 800)
+	tt.Frame()
+
+	// Seed a real sticky note first so deleteSelectedAnnot has a live target.
+	idCh := make(chan int, 1)
+	tab.Doc.AddTextAsync(0, fitz.Rect{X0: 50, Y0: 50, X1: 80, Y1: 80}, "keep me", func(id int, err error) {
+		if err != nil {
+			t.Errorf("seed note: %v", err)
+		}
+		idCh <- id
+	})
+	noteID := <-idCh
+
+	// Simulate an in-flight structural page edit.
+	tab.PageEdit.Busy = true
+
+	// 1. commitNote must refuse while PageEdit.Busy is set.
+	tab.Annot.NoteOpen = true
+	tab.Annot.NotePage = 0
+	tab.Annot.NoteDraft = "blocked note"
+	s.commitNote(tab)
+
+	// 2. CommitSquareDrag must clear the drag flag without queueing a square.
+	tab.Annot.SquareDrag = true
+	tab.Annot.SquarePage = 0
+	tab.Annot.SquareAnchor = [2]float64{50, 50}
+	tab.Annot.SquareCur = [2]float64{150, 150}
+	s.CommitSquareDrag(tab)
+	if tab.Annot.SquareDrag {
+		t.Fatal("CommitSquareDrag left SquareDrag stuck true while Busy")
+	}
+
+	// 3. commitFreeText must refuse while Busy.
+	tab.Annot.FreeTextOpen = true
+	tab.Annot.FreeTextPage = 0
+	tab.Annot.FreeTextRect = fitz.Rect{X0: 50, Y0: 50, X1: 200, Y1: 90}
+	tab.Annot.FreeTextDraft = "blocked freetext"
+	s.commitFreeText(tab)
+
+	// 4. deleteSelectedAnnot must refuse while Busy.
+	tab.Annot.SelOpen = true
+	tab.Annot.SelID = noteID
+	tab.Annot.SelPage = 0
+	tab.Annot.SelType = "Sticky Note"
+	tab.Annot.SelText = "keep me"
+	s.deleteSelectedAnnot(tab)
+
+	// 5. maybeCreateMarkup must refuse while Busy.
+	tab.Annot.Tool = AnnotToolHighlight
+	tab.Sel = SelectionState{
+		Active:   true,
+		Page:     0,
+		resolved: true,
+		Quads:    []pdf.HitRect{{X0: 72, Y0: 60, X1: 180, Y1: 80}},
+	}
+	s.maybeCreateMarkup(tab)
+
+	if tab.Annot.mutating || len(tab.Annot.Undo) != 0 || tab.Dirty {
+		t.Fatalf("annot mutation slipped through while PageEdit.Busy: mutating=%v undo=%d dirty=%v",
+			tab.Annot.mutating, len(tab.Annot.Undo), tab.Dirty)
+	}
+
+	// Pump frames and confirm only the seeded note exists on page 0.
+	for i := 0; i < 5; i++ {
+		tt.Frame()
+		time.Sleep(15 * time.Millisecond)
+	}
+	ch := make(chan []pdf.PageAnnot, 1)
+	tab.Doc.AnnotsAsync(0, func(as []pdf.PageAnnot, err error) {
+		if err != nil {
+			t.Errorf("AnnotsAsync: %v", err)
+		}
+		ch <- as
+	})
+	if as := <-ch; len(as) != 1 || as[0].ID != noteID {
+		t.Fatalf("annots after blocked mutations = %+v, want only seeded note %d", as, noteID)
+	}
+
+	// Verify pageEditDone sweeps SelID/SelPage/drafts on completion.
+	s.pageEditDone(tab, "rotate page", false, nil)(nil)
+	tt.Frame()
+	if tab.Annot.SelOpen || tab.Annot.SelID != 0 || tab.Annot.SelType != "" ||
+		tab.Annot.NoteOpen || tab.Annot.NoteDraft != "" ||
+		tab.Annot.FreeTextOpen || tab.Annot.FreeTextDraft != "" {
+		t.Fatalf("pageEditDone left stale annot overlay fields: %+v", tab.Annot)
+	}
+}
+
+func TestPageEditBackgroundTabDoesNotClobberActiveOrStrandSearch(t *testing.T) {
+	dir := t.TempDir()
+	pathA := filepath.Join(dir, "a.pdf")
+	pathB := filepath.Join(dir, "b.pdf")
+	if err := os.WriteFile(pathA, minimalPDF([]string{"alpha-1", "alpha-2"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathB, minimalPDF([]string{"beta-1", "beta-2"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewAppState()
+	tabA, err := s.OpenTab(pathA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.CloseTab(tabA.ID) })
+	tabB, err := s.OpenTab(pathB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.CloseTab(tabB.ID) })
+
+	tt := ui.NewTester(s.View, 1200, 800)
+	s.SelectTabBy(tabA.ID)
+	s.ShowSearchPanel = true
+	runSearch(s, tabA, "alpha-2")
+	waitPageEdit(t, tt, "initial search on tab A", func() bool {
+		return !tabA.Search.Running && len(tabA.Search.Hits) == 1
+	})
+
+	// Start page edit on tab A, immediately switch to tab B, and set B's
+	// GoTo and StatusNotice.
+	s.RotateSelectedPages(tabA, +90)
+	s.SelectTabBy(tabB.ID)
+	s.ShowGoTo = true
+	s.StatusNotice = "tab B notice"
+
+	waitPageEdit(t, tt, "background rotate on tab A", func() bool {
+		return tabA.Dirty && !tabA.PageEdit.Busy
+	})
+
+	if !s.ShowGoTo {
+		t.Error("background tab completion closed active tab's GoTo popover")
+	}
+	if s.StatusNotice != "tab B notice" {
+		t.Errorf("background tab completion overwrote StatusNotice: got %q", s.StatusNotice)
+	}
+	if tabA.Search.Running {
+		t.Error("background tab left Search.Running stuck true")
+	}
+	if len(tabA.Search.Hits) != 0 {
+		t.Errorf("background tab kept stale search hits: %+v", tabA.Search.Hits)
+	}
+}
+
+func TestExtractPickerHopBlockedWhilePageEditBusy(t *testing.T) {
+	s := reproState(t, 3)
+	tab := s.Active()
+	tt := ui.NewTester(s.View, 1200, 800)
+	tt.Frame()
+
+	outPath := filepath.Join(t.TempDir(), "should-not-exist.pdf")
+	release := make(chan struct{})
+	origPick := pickExtractDest
+	pickExtractDest = func(string) (string, error) {
+		<-release
+		return outPath, nil
+	}
+	t.Cleanup(func() { pickExtractDest = origPick })
+
+	s.StartExtractPages(tab)
+	tab.PageEdit.Busy = true
+	close(release)
+
+	waitPageEdit(t, tt, "busy extract notice", func() bool {
+		return strings.Contains(s.StatusNotice, "wait for the current page edit to finish")
+	})
+	if _, err := os.Stat(outPath); !os.IsNotExist(err) {
+		t.Fatalf("extract wrote %s while PageEdit.Busy was true", outPath)
+	}
+}
+
+func TestPageImportDefaultAfterAndAtEndPositions(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := filepath.Join(dir, "imp.pdf")
+	if err := os.WriteFile(srcPath, minimalPDF([]string{"imp-1", "imp-2"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := reproState(t, 3)
+	tab := s.Active()
+	tt := ui.NewTester(s.View, 1200, 800)
+	tab.Navigate(1, 0) // page 2 (0-based 1)
+	tt.Frame()
+
+	// Default position is "After page 2" with blank range (= all pages).
+	if err := s.OpenImportDialog(tab, srcPath); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if s.ImportDialog.Position != ImportAfter {
+		t.Fatalf("default import position = %v, want ImportAfter", s.ImportDialog.Position)
+	}
+	if err := tt.Click("Import"); err != nil {
+		t.Fatal(err)
+	}
+	waitPageEdit(t, tt, "import default after page 2", func() bool {
+		return tab.NumPages == 5 && !tab.PageEdit.Busy
+	})
+
+	// Second import using "At end" with range "2".
+	if err := s.OpenImportDialog(tab, srcPath); err != nil {
+		t.Fatal(err)
+	}
+	s.ImportDialog.RangeText = "2"
+	tt.Frame()
+	if err := tt.Click("At end"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Import"); err != nil {
+		t.Fatal(err)
+	}
+	waitPageEdit(t, tt, "import at end", func() bool {
+		return tab.NumPages == 6 && !tab.PageEdit.Busy
+	})
+
+	out := filepath.Join(dir, "imported-positions.pdf")
+	s.saveTabAs(tab, out)
+	waitPageEdit(t, tt, "save imported positions", func() bool { return !tab.Dirty })
+	n, _, texts := reopenPageTexts(t, out)
+	want := []string{"page-1", "page-2", "imp-1", "imp-2", "page-3", "imp-2"}
+	if n != len(want) {
+		t.Fatalf("reopened pages = %d, want %d", n, len(want))
+	}
+	for i, w := range want {
+		if !strings.Contains(texts[i], w) {
+			t.Errorf("page %d = %q, want %q", i, texts[i], w)
+		}
+	}
+}
+
+func TestEncryptedDocPopulatesEditAndAssemblePermissions(t *testing.T) {
+	dir := t.TempDir()
+	plainPath := filepath.Join(dir, "plain.pdf")
+	if err := os.WriteFile(plainPath, minimalPDF([]string{"secret"}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeEnc := func(name string, perms int) string {
+		f, err := fitz.New(plainPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		out := filepath.Join(dir, name)
+		if err := f.Save(out, fitz.SaveOptions{
+			Encryption:    fitz.EncryptAES_256,
+			Permissions:   perms,
+			UserPassword:  "user",
+			OwnerPassword: "owner",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	const permPrint = 1 << 2
+	const permAssemble = 1 << 10
+	encAsm := writeEnc("asm.pdf", permAssemble)
+	encPrint := writeEnc("print.pdf", permPrint)
+
+	s := NewAppState()
+	tAsm, err := s.OpenTabWithPassword(encAsm, "user")
+	if err != nil {
+		t.Fatalf("open assemble-only: %v", err)
+	}
+	t.Cleanup(func() { s.CloseTab(tAsm.ID) })
+	if !tAsm.Permissions.Assemble || tAsm.Permissions.Annotate || !tAsm.CanOrganizePages() || !tAsm.CanEditDocument() {
+		t.Fatalf("assemble-only perms = %+v", tAsm.Permissions)
+	}
+
+	tPrint, err := s.OpenTabWithPassword(encPrint, "user")
+	if err != nil {
+		t.Fatalf("open print-only user: %v", err)
+	}
+	t.Cleanup(func() { s.CloseTab(tPrint.ID) })
+	if tPrint.Permissions.Edit || tPrint.Permissions.Assemble || tPrint.CanOrganizePages() || tPrint.CanEditDocument() {
+		t.Fatalf("print-only user perms = %+v", tPrint.Permissions)
+	}
+	s.CloseTab(tPrint.ID)
+
+	tOwner, err := s.OpenTabWithPassword(encPrint, "owner")
+	if err != nil {
+		t.Fatalf("open print-only owner: %v", err)
+	}
+	t.Cleanup(func() { s.CloseTab(tOwner.ID) })
+	if !tOwner.Permissions.Edit || !tOwner.Permissions.Assemble || !tOwner.CanOrganizePages() {
+		t.Fatalf("owner perms = %+v, want Edit and Assemble true", tOwner.Permissions)
+	}
+}
+
+func TestPageEditResyncFailedBranch(t *testing.T) {
+	s := reproState(t, 2)
+	tab := s.Active()
+	tt := ui.NewTester(s.View, 1200, 800)
+	tt.Frame()
+
+	genBefore := tab.ReloadGen
+	tab.PageEdit.Busy = true
+	s.pageEditDone(tab, "reorder pages", true, nil)(fmt.Errorf("%w: injected resync fail", pdf.ErrResyncFailed))
+	tt.Frame()
+
+	if tab.PageEdit.Busy {
+		t.Fatal("ErrResyncFailed left PageEdit.Busy true")
+	}
+	if !tab.Dirty {
+		t.Fatal("ErrResyncFailed did not mark tab Dirty")
+	}
+	if tab.ReloadGen <= genBefore {
+		t.Fatalf("ErrResyncFailed did not reload caches: %d <= %d", tab.ReloadGen, genBefore)
+	}
+	if !strings.Contains(s.StatusNotice, "save and reopen") {
+		t.Fatalf("ErrResyncFailed notice = %q, want warning to save and reopen", s.StatusNotice)
 	}
 }
