@@ -122,11 +122,19 @@ func sidebarSwitch(c *ui.Context, s *AppState) {
 
 // ---- Thumbnails ---------------------------------------------------------
 
-// thumbsPanel is the virtualized thumbnail list of pages 0..NumPages-1.
+// thumbsPanel is the virtualized thumbnail list of pages 0..NumPages-1,
+// topped by a compact page-organization action strip when document
+// permissions allow organizing or extracting pages.
 func thumbsPanel(c *ui.Context, s *AppState, t *Tab) {
 	if t.NumPages <= 0 {
 		ui.Text(c, "No pages").FontSize(13)
 		return
+	}
+	if t.Doc != nil && (t.CanOrganizePages() || t.CanExtractPages()) {
+		thumbsActionBar(c, s, t)
+	}
+	if t.HasMultiPageSelection() {
+		thumbsSelectionBar(c, t)
 	}
 	lst := thumbLists[t.ID]
 	if lst == nil {
@@ -150,10 +158,87 @@ func thumbsPanel(c *ui.Context, s *AppState, t *Tab) {
 		Rows(func(r ui.ListRow) { thumbRow(c, s, t, r.Index) })
 }
 
+// thumbsActionBar renders the compact page-organization icon row above the
+// thumbnail list (8 icon buttons fitting cleanly inside SidebarWidth).
+func thumbsActionBar(c *ui.Context, s *AppState, t *Tab) {
+	th := c.Theme()
+	canEdit := t.pageEditReady()
+	canExtract := t.CanExtractPages() && !t.PageEdit.Busy
+	iconBtn := func(label, tip string, svg *ui.SVG, disabled, danger bool, fn func()) {
+		b := ui.ButtonBase(c).Label(label).Tooltip(tip).
+			Size(28, 28).Radius(th.Space(1)).
+			AlignItems(ui.Center).Justify(ui.Center).
+			Disabled(disabled)
+		if !disabled {
+			b.Cursor(ui.CursorPointer)
+			if b.Hovered() {
+				b.Background(th.SurfaceHover)
+			}
+		}
+		b.Children(func() {
+			ic := ui.Icon(c, svg).FontSize(14)
+			switch {
+			case disabled:
+				ic.TextColor(th.TextMuted.Alpha(0.4))
+			case danger && b.Hovered():
+				ic.TextColor(th.Danger)
+			default:
+				ic.TextColor(th.TextMuted)
+			}
+		})
+		b.OnClick(fn)
+	}
+
+	ui.Row(c).FillWidth().Gap(th.Space(1)).AlignItems(ui.Center).
+		Justify(ui.SpaceBetween).Children(func() {
+		iconBtn("Rotate page counterclockwise", "Rotate page counterclockwise",
+			chromeIcons.rotateCCW, !canEdit, false, func() { s.RotateSelectedPages(t, -90) })
+		iconBtn("Rotate page clockwise", "Rotate page clockwise",
+			chromeIcons.rotateCW, !canEdit, false, func() { s.RotateSelectedPages(t, +90) })
+		iconBtn("Move page up", "Move selected page(s) up",
+			chromeIcons.chevUp, !t.CanMoveSelectedPagesUp(), false, func() { s.MoveSelectedPagesUp(t) })
+		iconBtn("Move page down", "Move selected page(s) down",
+			chromeIcons.chevDown, !t.CanMoveSelectedPagesDown(), false, func() { s.MoveSelectedPagesDown(t) })
+		iconBtn("Insert blank page", "Insert blank page after selection",
+			chromeIcons.filePlus, !canEdit, false, func() { s.InsertBlankPageAfter(t) })
+		iconBtn("Import pages", "Import pages from PDF…",
+			chromeIcons.fileInput, !canEdit, false, func() { s.StartImportPages(t) })
+		iconBtn("Extract pages", "Extract selected pages to PDF…",
+			chromeIcons.fileOutput, !canExtract, false, func() { s.StartExtractPages(t) })
+		iconBtn("Delete page", "Delete selected page(s)",
+			chromeIcons.trash, !t.CanDeleteSelectedPages(), true, func() { s.RequestDeleteSelectedPages(t) })
+	})
+}
+
+// thumbsSelectionBar shows the active multi-page selection count and a
+// one-click Clear button.
+func thumbsSelectionBar(c *ui.Context, t *Tab) {
+	th := c.Theme()
+	n := len(t.PageSel.Selected)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).
+		Padding(th.Space(0.5), th.Space(1.5)).
+		Background(accentTintSoft(th)).Radius(th.Space(1)).Children(func() {
+		ui.Textf(c, "%d pages selected", n).FontSize(11).
+			TextColor(accentTintText(th)).Grow(1)
+		clearBtn := ui.ButtonBase(c).Label("Clear page selection").
+			Tooltip("Clear selection (Esc)").
+			Padding(th.Space(0.25), th.Space(1)).Radius(th.Space(0.75)).
+			Cursor(ui.CursorPointer)
+		if clearBtn.Hovered() {
+			clearBtn.Background(th.SurfaceHover)
+		}
+		clearBtn.Children(func() {
+			ui.Text(c, "Clear").FontSize(11).TextColor(accentTintText(th))
+		})
+		clearBtn.OnClick(func() { t.ClearPageSelection() })
+	})
+}
+
 // thumbRow is one page: a small page surface (aspect from PageSizePt) with
-// its page number below it, the current page ringed in the accent color.
-// The image comes from Tab.Cache; a miss kicks off one 72 DPI render — only
-// for rows the list actually builds, i.e. visible ones.
+// its page number below it, the current page ringed in the accent color,
+// multi-selected pages tinted, and a right-click context menu for page
+// operations. The image comes from Tab.Cache; a miss kicks off one render
+// only for rows the list actually builds, i.e. visible ones.
 func thumbRow(c *ui.Context, s *AppState, t *Tab, p int) {
 	th := c.Theme()
 	key := pdf.CacheKey{Page: p, DPI: pdf.ThumbDPI, Rotate: 0}
@@ -166,12 +251,21 @@ func thumbRow(c *ui.Context, s *AppState, t *Tab, p int) {
 	}
 
 	w, h := thumbSize(t, p)
+	selected := t.IsPageSelected(p)
+	multi := t.HasMultiPageSelection()
+
 	row := ui.ButtonBase(c).
 		Height(thumbRowHeight).Grow(1).
 		Cursor(ui.CursorPointer)
 	row.Label(fmt.Sprintf("Page %d", p+1))
-	if p == t.CurPage {
+	switch {
+	case p == t.CurPage:
 		row.Border(2, th.Accent).Radius(th.Space(1))
+		if multi && selected {
+			row.Background(accentTintSoft(th))
+		}
+	case selected:
+		row.Border(1.5, th.Accent.Alpha(0.75)).Background(accentTintSoft(th)).Radius(th.Space(1))
 	}
 	// ButtonBase is a ROW (same layout trap as the launcher's recent
 	// cards): its direct children would sit side by side. One Column child
@@ -198,12 +292,93 @@ func thumbRow(c *ui.Context, s *AppState, t *Tab, p int) {
 					})
 				}
 				num := ui.Textf(c, "%d", p+1).FontSize(11)
-				if p != t.CurPage {
+				switch {
+				case p == t.CurPage:
+				case selected:
+					num.TextColor(accentTintText(th))
+				default:
 					num.TextColor(th.TextMuted)
 				}
 			})
 	})
-	row.OnClick(func() { t.Navigate(p, 0) })
+	if row.Clicked() {
+		t.ClickThumbnail(p, row.ClickModifiers())
+	}
+	if t.Doc != nil {
+		row.ContextMenu(func(m *ui.Menu) {
+			thumbContextMenu(m, s, t, p)
+		})
+	}
+}
+
+// thumbContextMenu builds the right-click menu on thumbnail p. If p is
+// already inside a multi-selection, actions apply to that selection;
+// otherwise they target p alone.
+func thumbContextMenu(m *ui.Menu, s *AppState, t *Tab, p int) {
+	canEdit := t.pageEditReady()
+	canExtract := t.CanExtractPages() && !t.PageEdit.Busy
+	target := []int{p}
+	if t.HasMultiPageSelection() && t.IsPageSelected(p) {
+		target = t.SelectedPages()
+	}
+	n := len(target)
+	canDelete := canEdit && t.NumPages > 1 && n > 0 && n < t.NumPages
+	canUp := canEdit && t.NumPages > 1 && n < t.NumPages && !isNoopMove(t.NumPages, target, max(0, target[0]-1))
+	canDown := canEdit && t.NumPages > 1 && n < t.NumPages && !isNoopMove(t.NumPages, target, min(t.NumPages, target[n-1]+2))
+
+	prep := func() { t.EnsureContextPage(p) }
+
+	if m.Item("Rotate Page Clockwise").Disabled(!canEdit).Chosen() {
+		prep()
+		s.RotateSelectedPages(t, +90)
+	}
+	if m.Item("Rotate Page Counterclockwise").Disabled(!canEdit).Chosen() {
+		prep()
+		s.RotateSelectedPages(t, -90)
+	}
+	m.Separator()
+	if m.Item("Insert Blank Page Before").Disabled(!canEdit).Chosen() {
+		prep()
+		s.InsertBlankPageBefore(t)
+	}
+	if m.Item("Insert Blank Page After").Disabled(!canEdit).Chosen() {
+		prep()
+		s.InsertBlankPageAfter(t)
+	}
+	if m.Item("Import Pages from PDF…").Disabled(!canEdit).Chosen() {
+		prep()
+		s.StartImportPages(t)
+	}
+	extractLabel := "Extract Page…"
+	if n > 1 {
+		extractLabel = fmt.Sprintf("Extract %d Pages…", n)
+	}
+	if m.Item(extractLabel).Disabled(!canExtract).Chosen() {
+		prep()
+		s.StartExtractPages(t)
+	}
+	m.Separator()
+	moveUpLabel, moveDownLabel := "Move Page Up", "Move Page Down"
+	if n > 1 {
+		moveUpLabel, moveDownLabel = "Move Pages Up", "Move Pages Down"
+	}
+	if m.Item(moveUpLabel).Disabled(!canUp).Chosen() {
+		prep()
+		s.MoveSelectedPagesUp(t)
+	}
+	if m.Item(moveDownLabel).Disabled(!canDown).Chosen() {
+		prep()
+		s.MoveSelectedPagesDown(t)
+	}
+	m.Separator()
+	deleteLabel := "Delete Page…"
+	if n > 1 {
+		deleteLabel = fmt.Sprintf("Delete %d Pages…", n)
+	}
+	if m.Item(deleteLabel).Disabled(!canDelete).Chosen() {
+		prep()
+		s.RequestDeleteSelectedPages(t)
+	}
 }
 
 // thumbSize returns the on-screen size of page p from its rotated page

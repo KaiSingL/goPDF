@@ -273,6 +273,8 @@ func shortcuts(c *ui.Context, s *AppState) {
 				t.Annot.FreeTextDrag = false // the text tool's, same rule
 			case t != nil && t.Sel.Active:
 				t.ClearSelection()
+			case t != nil && t.HasMultiPageSelection():
+				t.ClearPageSelection()
 			}
 		}
 	})

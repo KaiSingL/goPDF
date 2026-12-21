@@ -331,11 +331,55 @@ func titleToolsMenu(c *ui.Context, s *AppState) {
 			Disabled(doc == nil).Chosen() {
 			s.StartOCR(doc)
 		}
+		m.Submenu("Pages", func(m *ui.Menu) {
+			buildPagesMenu(m, s, doc)
+		})
 		m.Separator()
 		if m.Item("Command Palette…").Shortcut(ui.Cmd, ui.KeyK).Chosen() {
 			s.ShowPalette = true
 		}
 	})
+}
+
+// buildPagesMenu populates the Pages submenu shared by Tools > Pages
+// (Windows inline menu) and the toolbar's More > Pages submenu.
+func buildPagesMenu(m *ui.Menu, s *AppState, doc *Tab) {
+	canEdit := doc != nil && doc.pageEditReady()
+	canExtract := doc != nil && doc.CanExtractPages() && !doc.PageEdit.Busy
+	if m.Item("Organize Pages").Disabled(doc == nil).Chosen() {
+		s.OrganizePages()
+	}
+	m.Separator()
+	if m.Item("Rotate Page Clockwise").Disabled(!canEdit).Chosen() {
+		s.RotateSelectedPages(doc, +90)
+	}
+	if m.Item("Rotate Page Counterclockwise").Disabled(!canEdit).Chosen() {
+		s.RotateSelectedPages(doc, -90)
+	}
+	m.Separator()
+	if m.Item("Insert Blank Page Before").Disabled(!canEdit).Chosen() {
+		s.InsertBlankPageBefore(doc)
+	}
+	if m.Item("Insert Blank Page After").Disabled(!canEdit).Chosen() {
+		s.InsertBlankPageAfter(doc)
+	}
+	if m.Item("Import Pages from PDF…").Disabled(!canEdit).Chosen() {
+		s.StartImportPages(doc)
+	}
+	if m.Item("Extract Pages…").Disabled(!canExtract).Chosen() {
+		s.StartExtractPages(doc)
+	}
+	m.Separator()
+	if m.Item("Move Page Up").Disabled(doc == nil || !doc.CanMoveSelectedPagesUp()).Chosen() {
+		s.MoveSelectedPagesUp(doc)
+	}
+	if m.Item("Move Page Down").Disabled(doc == nil || !doc.CanMoveSelectedPagesDown()).Chosen() {
+		s.MoveSelectedPagesDown(doc)
+	}
+	m.Separator()
+	if m.Item("Delete Page…").Disabled(doc == nil || !doc.CanDeleteSelectedPages()).Chosen() {
+		s.RequestDeleteSelectedPages(doc)
+	}
 }
 
 // titleHelpMenu is the Help menu: the in-app updater's check and the
