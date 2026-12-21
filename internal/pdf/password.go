@@ -173,3 +173,12 @@ func (d *Doc) CanPrint() bool { return d.hasPermission(fitz.PermPrint) }
 // CanCopy reports whether the document permits extracting text (the
 // permission MuPDF gates search and text extraction behind).
 func (d *Doc) CanCopy() bool { return d.hasPermission(fitz.PermCopy) }
+
+// CanEdit reports whether the document permits modifying content
+// (fitz.PermEdit / PDF_PERM_MODIFY).
+func (d *Doc) CanEdit() bool { return d.hasPermission(fitz.PermEdit) }
+
+// CanAssemble reports whether the document permits page assembly —
+// inserting, rotating, deleting, or reordering pages
+// (fitz.PermAssemble / PDF_PERM_ASSEMBLE).
+func (d *Doc) CanAssemble() bool { return d.hasPermission(fitz.PermAssemble) }

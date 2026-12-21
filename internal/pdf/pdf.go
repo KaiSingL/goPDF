@@ -140,6 +140,10 @@ type Doc struct {
 	origins [][2]float64 // Bound().Min per page: a CropBox not starting at
 	// 0,0 carries every page-space coordinate with this offset
 	toc []OutlineNode
+	// rotations tracks each page's known absolute PDF /Rotate (0/90/180/270),
+	// or -1 when not yet probed from MuPDF. Kept in sync with page mutations
+	// under stMu so relative rotations only probe a page's initial /Rotate once.
+	rotations []int
 
 	// perms records the granted permissions by Permission rune value
 	// (the fork's codes are ASCII: 'p', 'c', 'e', ... all below 128).
@@ -219,6 +223,7 @@ func newDoc(fit *fitz.Document, abs string) (*Doc, error) {
 		return nil, err
 	}
 	d.pages, d.sizes, d.origins, d.toc = pages, sizes, origins, toc
+	d.rotations = makeUnknownRotations(pages)
 	d.perms = snapshotPermissions(fit)
 
 	// CJK glyph fallback (issue 5): the bundled MuPDF ships without CJK

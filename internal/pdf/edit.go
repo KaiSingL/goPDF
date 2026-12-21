@@ -79,11 +79,14 @@ package pdf
 // SearchQuadsAsync and SelectionAsync use.
 
 import (
+	"errors"
 	"fmt"
+	"image"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 
 	"github.com/gen2brain/go-fitz"
@@ -108,7 +111,50 @@ var (
 	// (PageSize, NumPages, Outline) may return stale values until the
 	// doc is closed and reopened.
 	ErrResyncFailed = fmt.Errorf("pdf: edit applied but page state resync failed")
+	// ErrEmptyPages is returned when a multi-page operation receives no
+	// page indices.
+	ErrEmptyPages = fmt.Errorf("pdf: no pages specified")
+	// ErrDeleteAllPages is returned when a delete would remove every page
+	// in the document (a zero-page PDF is invalid).
+	ErrDeleteAllPages = fmt.Errorf("pdf: cannot delete all pages")
+	// ErrExtractSamePath is returned when ExtractPagesAsync targets the
+	// file this document was opened from.
+	ErrExtractSamePath = fmt.Errorf("pdf: cannot extract pages over the open file")
 )
+
+const unknownRotation = -1
+
+func makeUnknownRotations(n int) []int {
+	r := make([]int, n)
+	for i := range r {
+		r[i] = unknownRotation
+	}
+	return r
+}
+
+// InspectPageCount opens path just long enough to read its page count and
+// closes it immediately, without walking page bounds or outlines. Used by
+// import flows to show the source document's page count before grafting.
+// Encrypted documents return an error wrapping ErrNeedsPassword.
+func InspectPageCount(path string) (int, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return 0, err
+	}
+	fit, err := fitz.New(abs)
+	if err != nil {
+		if fit != nil {
+			fit.Close()
+		}
+		if errors.Is(err, fitz.ErrNeedsPassword) {
+			return 0, fmt.Errorf("pdf: inspect %s: %w", abs, ErrNeedsPassword)
+		}
+		return 0, fmt.Errorf("pdf: inspect %s: %w", abs, err)
+	}
+	n := fit.NumPage()
+	fit.Close()
+	return n, nil
+}
 
 // RGB is one annotation color. Components run 0..1, the scale PDF color
 // operators and MuPDF's pdf_set_annot_color speak natively.
@@ -423,6 +469,9 @@ func (d *Doc) resyncPages(f *fitz.Document) error {
 	}
 	d.stMu.Lock()
 	d.pages, d.sizes, d.origins, d.toc = pages, sizes, origins, toc
+	if len(d.rotations) != pages {
+		d.rotations = makeUnknownRotations(pages)
+	}
 	d.stMu.Unlock()
 	// The old index maps text to dead page numbers after any structure
 	// change; forcing a rebuild is cheaper than wrong search results.
@@ -449,7 +498,13 @@ func (d *Doc) InsertBlankPageAsync(after int, size [2]float64, fn func(err error
 		go fn(ErrBadPage)
 		return
 	}
-	d.mutatePages(func(f *fitz.Document) error { return f.InsertBlankPage(after+1, w, h) }, fn)
+	d.mutatePages(func(f *fitz.Document) error {
+		if err := f.InsertBlankPage(after+1, w, h); err != nil {
+			return err
+		}
+		d.spliceRotations(after+1, []int{0})
+		return nil
+	}, fn)
 }
 
 // RotatePageAsync sets page's rotation to deg, an absolute value of 0, 90,
@@ -471,7 +526,56 @@ func (d *Doc) RotatePageAsync(page, deg int, fn func(err error)) {
 		go fn(ErrBadPage)
 		return
 	}
-	d.mutatePages(func(f *fitz.Document) error { return f.SetPageRotation(page, deg) }, fn)
+	d.mutatePages(func(f *fitz.Document) error {
+		if err := f.SetPageRotation(page, deg); err != nil {
+			return err
+		}
+		d.setRotation(page, deg)
+		return nil
+	}, fn)
+}
+
+// RotatePagesByAsync rotates each page in pages by delta degrees clockwise
+// (delta must be a multiple of 90, e.g. +90 or -90). Because go-fitz exposes
+// only SetPageRotation (absolute), each page's initial /Rotate is probed
+// once on first relative rotation via a low-DPI render comparison against
+// /Rotate 0, then cached for subsequent turns. All pages rotate in one
+// worker task followed by a single resync.
+func (d *Doc) RotatePagesByAsync(pages []int, delta int, fn func(err error)) {
+	if d.closed.Load() || fn == nil {
+		return
+	}
+	if delta%90 != 0 {
+		go fn(ErrBadRotate)
+		return
+	}
+	unique, err := uniqueSortedPages(pages, d.pageCount())
+	if err != nil {
+		go fn(err)
+		return
+	}
+	step := ((delta % 360) + 360) % 360
+	d.mutatePages(func(f *fitz.Document) error {
+		if step == 0 {
+			return nil
+		}
+		for _, p := range unique {
+			cur := d.rotationOf(p)
+			if cur < 0 {
+				var perr error
+				cur, perr = detectPageRotation(f, p)
+				if perr != nil {
+					return perr
+				}
+			}
+			next := (cur + step) % 360
+			if err := f.SetPageRotation(p, next); err != nil {
+				return err
+			}
+			d.setRotation(p, next)
+		}
+		return nil
+	}, fn)
 }
 
 // DeletePageAsync removes the page at index page.
@@ -483,7 +587,43 @@ func (d *Doc) DeletePageAsync(page int, fn func(err error)) {
 		go fn(ErrBadPage)
 		return
 	}
-	d.mutatePages(func(f *fitz.Document) error { return f.DeletePage(page) }, fn)
+	d.mutatePages(func(f *fitz.Document) error {
+		if err := f.DeletePage(page); err != nil {
+			return err
+		}
+		d.dropRotations([]int{page})
+		return nil
+	}, fn)
+}
+
+// DeletePagesAsync removes all listed pages in a single worker task.
+// Deleting every page in the document is rejected with ErrDeleteAllPages.
+func (d *Doc) DeletePagesAsync(pages []int, fn func(err error)) {
+	if d.closed.Load() || fn == nil {
+		return
+	}
+	n := d.pageCount()
+	unique, err := uniqueSortedPages(pages, n)
+	if err != nil {
+		go fn(err)
+		return
+	}
+	if len(unique) >= n {
+		go fn(ErrDeleteAllPages)
+		return
+	}
+	d.mutatePages(func(f *fitz.Document) error {
+		// Delete descending so earlier indices stay valid. Use DeletePage
+		// per index (MuPDF's pdf_delete_page_range is half-open [start,end),
+		// not inclusive).
+		for i := len(unique) - 1; i >= 0; i-- {
+			if err := f.DeletePage(unique[i]); err != nil {
+				return err
+			}
+		}
+		d.dropRotations(unique)
+		return nil
+	}, fn)
 }
 
 // GraftPageAsync appends one page of a foreign PDF: srcPage (0-based) of
@@ -503,9 +643,345 @@ func (d *Doc) GraftPageAsync(srcPath string, srcPage, after int, fn func(err err
 		go fn(ErrBadPage)
 		return
 	}
+	d.GraftPagesAsync(srcPath, []int{srcPage}, after, fn)
+}
+
+// GraftPagesAsync grafts srcPages (0-based; nil imports all pages) from
+// srcPath into this document after index after (-1 inserts at the front).
+func (d *Doc) GraftPagesAsync(srcPath string, srcPages []int, after int, fn func(err error)) {
+	if d.closed.Load() || fn == nil {
+		return
+	}
+	if after < -1 || after >= d.pageCount() {
+		go fn(ErrBadPage)
+		return
+	}
+	var copied []int
+	if srcPages != nil {
+		if len(srcPages) == 0 {
+			go fn(ErrEmptyPages)
+			return
+		}
+		copied = make([]int, len(srcPages))
+		for i, sp := range srcPages {
+			if sp < 0 {
+				go fn(ErrBadPage)
+				return
+			}
+			copied[i] = sp
+		}
+	}
 	d.mutatePages(func(f *fitz.Document) error {
-		return f.AppendPagesFromFile(srcPath, []int{srcPage}, after+1)
+		before := f.NumPage()
+		if err := f.AppendPagesFromFile(srcPath, copied, after+1); err != nil {
+			return err
+		}
+		added := f.NumPage() - before
+		if added > 0 {
+			d.spliceRotations(after+1, makeUnknownRotations(added))
+		}
+		return nil
 	}, fn)
+}
+
+// ExtractPagesAsync copies the listed 0-based pages into a new PDF at
+// outPath (atomic sibling temp + rename). Mutates nothing in memory and
+// queues on the lo lane like SaveAsync. Targeting Path() is rejected with
+// ErrExtractSamePath.
+func (d *Doc) ExtractPagesAsync(pages []int, outPath string, opts fitz.SaveOptions, fn func(err error)) {
+	if d.closed.Load() || fn == nil {
+		return
+	}
+	if len(pages) == 0 {
+		go fn(ErrEmptyPages)
+		return
+	}
+	n := d.pageCount()
+	copied := make([]int, len(pages))
+	for i, p := range pages {
+		if p < 0 || p >= n {
+			go fn(ErrBadPage)
+			return
+		}
+		copied[i] = p
+	}
+	d.lo <- func(f *fitz.Document) {
+		if d.closed.Load() {
+			return
+		}
+		absOut, err := filepath.Abs(outPath)
+		if err != nil {
+			fn(err)
+			return
+		}
+		if absOpen, oerr := filepath.Abs(d.path); oerr == nil && absOut == absOpen {
+			fn(ErrExtractSamePath)
+			return
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(absOut), ".gopdf-extract-*.pdf")
+		if err != nil {
+			fn(fmt.Errorf("fitz: extract: %w", err))
+			return
+		}
+		tmpName := tmp.Name()
+		tmp.Close()
+		os.Remove(tmpName)
+		if err := f.ExtractPagesToFile(copied, tmpName, opts); err != nil {
+			os.Remove(tmpName)
+			fn(err)
+			return
+		}
+		if err := os.Rename(tmpName, absOut); err != nil {
+			os.Remove(tmpName)
+			fn(fmt.Errorf("fitz: extract: replace %s: %w", absOut, err))
+			return
+		}
+		fn(nil)
+	}
+}
+
+// MovePagesAsync reorders the document by moving the unique pages in pages
+// (preserving their relative order) so they sit contiguously before index
+// insertBefore (in pre-move 0..NumPages coordinates). Implemented wrap-only
+// over the fork: extracts only the moved pages to a temporary PDF, grafts
+// them at insertBefore, then deletes their original slots descending so the
+// document never drops to zero pages and untouched pages stay intact.
+func (d *Doc) MovePagesAsync(pages []int, insertBefore int, fn func(err error)) {
+	if d.closed.Load() || fn == nil {
+		return
+	}
+	n := d.pageCount()
+	unique, err := uniqueSortedPages(pages, n)
+	if err != nil {
+		go fn(err)
+		return
+	}
+	if insertBefore < 0 || insertBefore > n {
+		go fn(ErrBadPage)
+		return
+	}
+	perm := movePermutation(n, unique, insertBefore)
+	if isIdentity(perm) {
+		d.hi <- func(*fitz.Document) {
+			if !d.closed.Load() {
+				fn(nil)
+			}
+		}
+		return
+	}
+	d.mutatePages(func(f *fitz.Document) error {
+		tmp, err := os.CreateTemp("", "gopdf-move-*.pdf")
+		if err != nil {
+			return fmt.Errorf("pdf: move pages temp: %w", err)
+		}
+		tmpName := tmp.Name()
+		tmp.Close()
+		os.Remove(tmpName)
+		defer os.Remove(tmpName)
+
+		if err := f.ExtractPagesToFile(unique, tmpName, fitz.SaveOptions{}); err != nil {
+			return err
+		}
+		if err := f.AppendPagesFromFile(tmpName, nil, insertBefore); err != nil {
+			return err
+		}
+		k := len(unique)
+		for i := k - 1; i >= 0; i-- {
+			orig := unique[i]
+			delIdx := orig
+			if orig >= insertBefore {
+				delIdx += k
+			}
+			if err := f.DeletePage(delIdx); err != nil {
+				return err
+			}
+		}
+		d.permuteRotations(perm)
+		return nil
+	}, fn)
+}
+
+// uniqueSortedPages validates every index against [0, n) and returns them
+// sorted ascending with duplicates removed.
+func uniqueSortedPages(pages []int, n int) ([]int, error) {
+	if len(pages) == 0 {
+		return nil, ErrEmptyPages
+	}
+	out := make([]int, len(pages))
+	for i, p := range pages {
+		if p < 0 || p >= n {
+			return nil, ErrBadPage
+		}
+		out[i] = p
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// movePermutation returns the resulting page-index permutation after moving
+// sorted unique pages to before insertBefore (0..n).
+func movePermutation(n int, unique []int, insertBefore int) []int {
+	inMoved := make([]bool, n)
+	for _, p := range unique {
+		inMoved[p] = true
+	}
+	perm := make([]int, 0, n)
+	for i := 0; i < insertBefore; i++ {
+		if !inMoved[i] {
+			perm = append(perm, i)
+		}
+	}
+	perm = append(perm, unique...)
+	for i := insertBefore; i < n; i++ {
+		if !inMoved[i] {
+			perm = append(perm, i)
+		}
+	}
+	return perm
+}
+
+func isIdentity(perm []int) bool {
+	for i, v := range perm {
+		if i != v {
+			return false
+		}
+	}
+	return true
+}
+
+func (d *Doc) rotationOf(page int) int {
+	d.stMu.RLock()
+	defer d.stMu.RUnlock()
+	if page < 0 || page >= len(d.rotations) {
+		return unknownRotation
+	}
+	return d.rotations[page]
+}
+
+func (d *Doc) setRotation(page, deg int) {
+	d.stMu.Lock()
+	defer d.stMu.Unlock()
+	if page >= 0 && page < len(d.rotations) {
+		d.rotations[page] = deg
+	}
+}
+
+func (d *Doc) spliceRotations(at int, inserted []int) {
+	d.stMu.Lock()
+	defer d.stMu.Unlock()
+	if at < 0 {
+		at = 0
+	}
+	if at > len(d.rotations) {
+		at = len(d.rotations)
+	}
+	out := make([]int, 0, len(d.rotations)+len(inserted))
+	out = append(out, d.rotations[:at]...)
+	out = append(out, inserted...)
+	out = append(out, d.rotations[at:]...)
+	d.rotations = out
+}
+
+func (d *Doc) dropRotations(uniqueAsc []int) {
+	d.stMu.Lock()
+	defer d.stMu.Unlock()
+	drop := make(map[int]bool, len(uniqueAsc))
+	for _, p := range uniqueAsc {
+		drop[p] = true
+	}
+	out := d.rotations[:0]
+	for i, r := range d.rotations {
+		if !drop[i] {
+			out = append(out, r)
+		}
+	}
+	d.rotations = out
+}
+
+func (d *Doc) permuteRotations(perm []int) {
+	d.stMu.Lock()
+	defer d.stMu.Unlock()
+	if len(d.rotations) != len(perm) {
+		d.rotations = makeUnknownRotations(len(perm))
+		return
+	}
+	out := make([]int, len(perm))
+	for i, old := range perm {
+		out[i] = d.rotations[old]
+	}
+	d.rotations = out
+}
+
+// detectPageRotation determines a page's current PDF /Rotate (0/90/180/270)
+// without a fork getter by rendering the page at low DPI before and after
+// setting /Rotate 0, then picking the clockwise rotation of the /Rotate-0
+// image whose dimensions and pixels match the original render. Called on
+// the worker right before writing the new rotation, at most once per page.
+func detectPageRotation(f *fitz.Document, page int) (int, error) {
+	const probeDPI = 18.0
+	orig, err := f.ImageDPI(page, probeDPI)
+	if err != nil {
+		return 0, err
+	}
+	orig = normalizeRGBA(orig)
+
+	if err := f.SetPageRotation(page, 0); err != nil {
+		return 0, err
+	}
+	at0, err := f.ImageDPI(page, probeDPI)
+	if err != nil {
+		return 0, err
+	}
+	at0 = normalizeRGBA(at0)
+
+	ow, oh := orig.Rect.Dx(), orig.Rect.Dy()
+	bestRot := 0
+	bestScore := math.MaxFloat64
+	found := false
+	for _, r := range []int{0, 90, 180, 270} {
+		cand := rotateRGBA(at0, r)
+		cw, ch := cand.Rect.Dx(), cand.Rect.Dy()
+		if absInt(ow-cw) > 1 || absInt(oh-ch) > 1 {
+			continue
+		}
+		score := meanAbsDiffRGB(orig, cand)
+		if !found || score < bestScore {
+			found = true
+			bestScore = score
+			bestRot = r
+		}
+	}
+	return bestRot, nil
+}
+
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// meanAbsDiffRGB returns the average per-channel RGB absolute difference
+// over the overlapping region of two 0-origin RGBA images.
+func meanAbsDiffRGB(a, b *image.RGBA) float64 {
+	w := min(a.Rect.Dx(), b.Rect.Dx())
+	h := min(a.Rect.Dy(), b.Rect.Dy())
+	if w <= 0 || h <= 0 {
+		return math.MaxFloat64
+	}
+	var sum int64
+	for y := 0; y < h; y++ {
+		ao := y * a.Stride
+		bo := y * b.Stride
+		for x := 0; x < w; x++ {
+			ap := ao + x*4
+			bp := bo + x*4
+			sum += int64(absInt(int(a.Pix[ap+0]) - int(b.Pix[bp+0])))
+			sum += int64(absInt(int(a.Pix[ap+1]) - int(b.Pix[bp+1])))
+			sum += int64(absInt(int(a.Pix[ap+2]) - int(b.Pix[bp+2])))
+		}
+	}
+	return float64(sum) / float64(w*h*3)
 }
 
 // SaveAsync writes the document on the worker. The mechanics split by
