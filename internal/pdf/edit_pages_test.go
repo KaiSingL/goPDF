@@ -207,16 +207,54 @@ func TestRotatePagesByDetectsInitialRotation(t *testing.T) {
 		t.Fatalf("page 0 after -90: %gx%g, want 612x792", w, h)
 	}
 
-	// Validation errors.
-	eCh := make(chan error, 1)
-	d.RotatePagesByAsync([]int{0}, 45, func(err error) { eCh <- err })
-	if err := recvErr(t, eCh, "bad delta"); err != ErrBadRotate {
-		t.Fatalf("bad delta: %v, want ErrBadRotate", err)
+	// Validation errors (including 0 / 360 no-op deltas).
+	for _, bad := range []int{45, 0, 360, -360} {
+		eCh := make(chan error, 1)
+		d.RotatePagesByAsync([]int{0}, bad, func(err error) { eCh <- err })
+		if err := recvErr(t, eCh, "bad delta"); err != ErrBadRotate {
+			t.Fatalf("delta %d: %v, want ErrBadRotate", bad, err)
+		}
 	}
 	eCh2 := make(chan error, 1)
 	d.RotatePagesByAsync(nil, 90, func(err error) { eCh2 <- err })
 	if err := recvErr(t, eCh2, "empty pages"); err != ErrEmptyPages {
 		t.Fatalf("empty pages: %v, want ErrEmptyPages", err)
+	}
+}
+
+func TestRotateBlankPreRotatedPage(t *testing.T) {
+	// A blank non-square page (612x792) pre-rotated to /Rotate 90 has
+	// 792x612 bounds; detectPageRotation must disambiguate its aspect
+	// ratio against /Rotate 0 and rotate +90 into 612x792 (/Rotate 180).
+	dir := t.TempDir()
+	rawPath := filepath.Join(dir, "blank.pdf")
+	if err := os.WriteFile(rawPath, genPDFBytes([]string{""}, nil, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := fitz.New(rawPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetPageRotation(0, 90); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	seedPath := filepath.Join(dir, "blank90.pdf")
+	if err := f.Save(seedPath, fitz.SaveOptions{}); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	d := openTestDoc(t, seedPath)
+	if w, h := d.PageSize(0); w != 792 || h != 612 {
+		t.Fatalf("initial blank pre-rotated page size = %gx%g, want 792x612", w, h)
+	}
+	ch := make(chan error, 1)
+	d.RotatePagesByAsync([]int{0}, +90, func(err error) { ch <- err })
+	waitErr(t, ch, "rotate blank pre-rotated +90")
+	if w, h := d.PageSize(0); w != 612 || h != 792 {
+		t.Fatalf("blank pre-rotated page size after +90 = %gx%g, want 612x792", w, h)
 	}
 }
 
@@ -397,10 +435,12 @@ func TestMovePagesUpDownMultiAndAnnotPreserved(t *testing.T) {
 	d.MovePagesAsync([]int{0, 2}, 5, func(err error) { mCh2 <- err })
 	waitErr(t, mCh2, "move one+two to end")
 
-	// No-op move (already at front) succeeds cleanly.
+	// No-op move (already at front) returns ErrNoopMove instead of dirtying.
 	mCh3 := make(chan error, 1)
 	d.MovePagesAsync([]int{0}, 0, func(err error) { mCh3 <- err })
-	waitErr(t, mCh3, "noop move")
+	if err := recvErr(t, mCh3, "noop move"); !errors.Is(err, ErrNoopMove) {
+		t.Fatalf("noop move: %v, want ErrNoopMove", err)
+	}
 
 	// Verify rotated page "two" (now at index 4) still has 792x612 bounds.
 	if w, h := d.PageSize(4); w != 792 || h != 612 {
@@ -439,5 +479,88 @@ func TestMovePagesUpDownMultiAndAnnotPreserved(t *testing.T) {
 	}
 	if len(as) != 1 || as[0].Contents != "stay with four" {
 		t.Errorf("reopened page 0 (four) annots = %+v, want note 'stay with four'", as)
+	}
+}
+
+func TestIsNoopMoveMatchesMovePagesAsync(t *testing.T) {
+	// Verify IsNoopMove agrees with MovePagesAsync across a matrix of
+	// contiguous, non-contiguous, boundary, and full-selection moves.
+	cases := []struct {
+		pages        []int
+		insertBefore int
+		wantNoop     bool
+	}{
+		{[]int{0}, 0, true},
+		{[]int{0}, 1, true},
+		{[]int{0}, 2, false},
+		{[]int{3}, 4, true},
+		{[]int{3}, 3, true},
+		{[]int{3}, 2, false},
+		{[]int{1, 2}, 1, true},
+		{[]int{1, 2}, 3, true},
+		{[]int{1, 2}, 0, false},
+		{[]int{1, 2}, 4, false},
+		{[]int{0, 2}, 0, false}, // compacts to [0, 2, 1, 3]
+		{[]int{0, 2}, 4, false}, // moves to [1, 3, 0, 2]
+		{[]int{0, 1, 2, 3}, 0, true},
+		{[]int{0, 1, 2, 3}, 4, true},
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "four.pdf")
+	if err := os.WriteFile(path, genPDFBytes([]string{
+		textContent("A"), textContent("B"), textContent("C"), textContent("D"),
+	}, nil, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		if got := IsNoopMove(4, tc.pages, tc.insertBefore); got != tc.wantNoop {
+			t.Errorf("IsNoopMove(4, %v, %d) = %v, want %v", tc.pages, tc.insertBefore, got, tc.wantNoop)
+		}
+		d := openTestDoc(t, path)
+		ch := make(chan error, 1)
+		d.MovePagesAsync(tc.pages, tc.insertBefore, func(err error) { ch <- err })
+		err := recvErr(t, ch, "move matrix")
+		if tc.wantNoop {
+			if !errors.Is(err, ErrNoopMove) {
+				t.Errorf("MovePagesAsync(%v, %d) err=%v, want ErrNoopMove", tc.pages, tc.insertBefore, err)
+			}
+		} else {
+			if err != nil {
+				t.Errorf("MovePagesAsync(%v, %d) unexpected err=%v", tc.pages, tc.insertBefore, err)
+			}
+		}
+		d.Close()
+	}
+}
+
+func TestMovePagesPartialDeleteResyncsAndReportsErrResyncFailed(t *testing.T) {
+	// If DeletePage fails after AppendPagesFromFile already grafted the
+	// moved page, MovePagesAsync must resync Doc's cached page count to
+	// match the live document and return ErrResyncFailed so callers reload.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "three.pdf")
+	if err := os.WriteFile(path, genPDFBytes([]string{
+		textContent("P1"), textContent("P2"), textContent("P3"),
+	}, nil, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := openTestDoc(t, path)
+
+	origHook := moveDeletePageHook
+	moveDeletePageHook = func(*fitz.Document, int) error {
+		return errors.New("injected delete failure")
+	}
+	t.Cleanup(func() { moveDeletePageHook = origHook })
+
+	ch := make(chan error, 1)
+	d.MovePagesAsync([]int{2}, 0, func(err error) { ch <- err })
+	err := recvErr(t, ch, "move partial failure")
+	if !errors.Is(err, ErrResyncFailed) {
+		t.Fatalf("partial move failure err = %v, want ErrResyncFailed", err)
+	}
+	// Graft succeeded before delete failed, so live doc has 4 pages and
+	// cached NumPages must match 4 (not stale 3).
+	if d.NumPages() != 4 {
+		t.Fatalf("cached NumPages after partial move failure = %d, want 4", d.NumPages())
 	}
 }

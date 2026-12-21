@@ -120,7 +120,17 @@ var (
 	// ErrExtractSamePath is returned when ExtractPagesAsync targets the
 	// file this document was opened from.
 	ErrExtractSamePath = fmt.Errorf("pdf: cannot extract pages over the open file")
+	// ErrNoopMove is returned when MovePagesAsync would leave the document's
+	// page order unchanged, so callers do not mark the document dirty or
+	// clear undo history for a no-op.
+	ErrNoopMove = fmt.Errorf("pdf: move leaves page order unchanged")
 )
+
+// moveDeletePageHook indirection lets tests inject a partial delete failure
+// after MovePagesAsync's graft step to verify resync and ErrResyncFailed.
+var moveDeletePageHook = func(f *fitz.Document, idx int) error {
+	return f.DeletePage(idx)
+}
 
 const unknownRotation = -1
 
@@ -536,16 +546,18 @@ func (d *Doc) RotatePageAsync(page, deg int, fn func(err error)) {
 }
 
 // RotatePagesByAsync rotates each page in pages by delta degrees clockwise
-// (delta must be a multiple of 90, e.g. +90 or -90). Because go-fitz exposes
-// only SetPageRotation (absolute), each page's initial /Rotate is probed
-// once on first relative rotation via a low-DPI render comparison against
-// /Rotate 0, then cached for subsequent turns. All pages rotate in one
-// worker task followed by a single resync.
+// (delta must be a non-zero multiple of 90 mod 360, e.g. +90, -90, 180;
+// 0 and multiples of 360 are rejected with ErrBadRotate so a no-op never
+// marks a document dirty). Because go-fitz exposes only SetPageRotation
+// (absolute), each page's initial /Rotate is probed once on first relative
+// rotation via a low-DPI render comparison against /Rotate 0, then cached
+// for subsequent turns. All pages rotate in one worker task followed by a
+// single resync.
 func (d *Doc) RotatePagesByAsync(pages []int, delta int, fn func(err error)) {
 	if d.closed.Load() || fn == nil {
 		return
 	}
-	if delta%90 != 0 {
+	if delta%90 != 0 || delta%360 == 0 {
 		go fn(ErrBadRotate)
 		return
 	}
@@ -556,23 +568,36 @@ func (d *Doc) RotatePagesByAsync(pages []int, delta int, fn func(err error)) {
 	}
 	step := ((delta % 360) + 360) % 360
 	d.mutatePages(func(f *fitz.Document) error {
-		if step == 0 {
-			return nil
-		}
+		mutated := false
 		for _, p := range unique {
 			cur := d.rotationOf(p)
+			probedZero := false
 			if cur < 0 {
 				var perr error
-				cur, perr = detectPageRotation(f, p)
+				cur, probedZero, perr = detectPageRotation(f, p)
 				if perr != nil {
+					if mutated || probedZero {
+						_ = d.resyncPages(f)
+						return fmt.Errorf("%w: detect page %d rotation: %v", ErrResyncFailed, p, perr)
+					}
 					return perr
 				}
 			}
 			next := (cur + step) % 360
 			if err := f.SetPageRotation(p, next); err != nil {
+				if probedZero {
+					// Restore the detected original rotation so a failed
+					// write does not leave the page silently un-rotated.
+					_ = f.SetPageRotation(p, cur)
+				}
+				if mutated {
+					_ = d.resyncPages(f)
+					return fmt.Errorf("%w: rotate page %d: %v", ErrResyncFailed, p, err)
+				}
 				return err
 			}
 			d.setRotation(p, next)
+			mutated = true
 		}
 		return nil
 	}, fn)
@@ -616,10 +641,17 @@ func (d *Doc) DeletePagesAsync(pages []int, fn func(err error)) {
 		// Delete descending so earlier indices stay valid. Use DeletePage
 		// per index (MuPDF's pdf_delete_page_range is half-open [start,end),
 		// not inclusive).
+		deleted := false
 		for i := len(unique) - 1; i >= 0; i-- {
 			if err := f.DeletePage(unique[i]); err != nil {
+				if deleted {
+					d.resetRotations(f.NumPage())
+					_ = d.resyncPages(f)
+					return fmt.Errorf("%w: partial delete: %v", ErrResyncFailed, err)
+				}
 				return err
 			}
+			deleted = true
 		}
 		d.dropRotations(unique)
 		return nil
@@ -762,11 +794,7 @@ func (d *Doc) MovePagesAsync(pages []int, insertBefore int, fn func(err error)) 
 	}
 	perm := movePermutation(n, unique, insertBefore)
 	if isIdentity(perm) {
-		d.hi <- func(*fitz.Document) {
-			if !d.closed.Load() {
-				fn(nil)
-			}
-		}
+		go fn(ErrNoopMove)
 		return
 	}
 	d.mutatePages(func(f *fitz.Document) error {
@@ -792,13 +820,33 @@ func (d *Doc) MovePagesAsync(pages []int, insertBefore int, fn func(err error)) 
 			if orig >= insertBefore {
 				delIdx += k
 			}
-			if err := f.DeletePage(delIdx); err != nil {
-				return err
+			if err := moveDeletePageHook(f, delIdx); err != nil {
+				// Graft already mutated the live document: resync cached
+				// page state to match the live doc and surface ErrResyncFailed
+				// so callers reload caches and warn the user.
+				d.resetRotations(f.NumPage())
+				_ = d.resyncPages(f)
+				return fmt.Errorf("%w: delete after move graft: %v", ErrResyncFailed, err)
 			}
 		}
 		d.permuteRotations(perm)
 		return nil
 	}, fn)
+}
+
+// IsNoopMove reports whether moving pages to before insertBefore in an
+// n-page document would leave the page order unchanged (or is invalid).
+// Shared by the app's Move Up/Down enablement and MovePagesAsync so the
+// UI and core cannot drift apart.
+func IsNoopMove(n int, pages []int, insertBefore int) bool {
+	if n <= 0 || insertBefore < 0 || insertBefore > n {
+		return true
+	}
+	unique, err := uniqueSortedPages(pages, n)
+	if err != nil {
+		return true
+	}
+	return isIdentity(movePermutation(n, unique, insertBefore))
 }
 
 // uniqueSortedPages validates every index against [0, n) and returns them
@@ -912,25 +960,34 @@ func (d *Doc) permuteRotations(perm []int) {
 	d.rotations = out
 }
 
+func (d *Doc) resetRotations(n int) {
+	d.stMu.Lock()
+	d.rotations = makeUnknownRotations(n)
+	d.stMu.Unlock()
+}
+
 // detectPageRotation determines a page's current PDF /Rotate (0/90/180/270)
 // without a fork getter by rendering the page at low DPI before and after
 // setting /Rotate 0, then picking the clockwise rotation of the /Rotate-0
-// image whose dimensions and pixels match the original render. Called on
-// the worker right before writing the new rotation, at most once per page.
-func detectPageRotation(f *fitz.Document, page int) (int, error) {
+// image whose dimensions and pixels match the original render. probedZero
+// reports whether /Rotate 0 was already written to the live page before any
+// error. Called on the worker right before writing the new rotation, at most
+// once per page.
+func detectPageRotation(f *fitz.Document, page int) (rot int, probedZero bool, err error) {
 	const probeDPI = 18.0
 	orig, err := f.ImageDPI(page, probeDPI)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	orig = normalizeRGBA(orig)
 
 	if err := f.SetPageRotation(page, 0); err != nil {
-		return 0, err
+		return 0, false, err
 	}
+	probedZero = true
 	at0, err := f.ImageDPI(page, probeDPI)
 	if err != nil {
-		return 0, err
+		return 0, true, err
 	}
 	at0 = normalizeRGBA(at0)
 
@@ -951,7 +1008,7 @@ func detectPageRotation(f *fitz.Document, page int) (int, error) {
 			bestRot = r
 		}
 	}
-	return bestRot, nil
+	return bestRot, true, nil
 }
 
 func absInt(x int) int {
