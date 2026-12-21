@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRecognizePNGFixture recognizes the committed fixture PNG with the
@@ -19,7 +20,15 @@ func TestRecognizePNGFixture(t *testing.T) {
 	if err != nil {
 		t.Skipf("fixture not present: %v", err)
 	}
+	// The WinRT backend occasionally fails a call with the bare HRESULT
+	// 0x80070001 ("Incorrect function.") on a cold CI runner (observed
+	// once on windows-latest); retry once so one transient engine hiccup
+	// does not fail the run.
 	text, err := RecognizePNG(png)
+	if err != nil {
+		time.Sleep(250 * time.Millisecond)
+		text, err = RecognizePNG(png)
+	}
 	if err != nil {
 		t.Fatalf("RecognizePNG: %v", err)
 	}
