@@ -16,6 +16,8 @@ Direct3D 11 on Windows) and [MuPDF](https://mupdf.com) through
 - Continuous page viewer: fit width/page, custom 25–400% zoom, rotate
 - Virtualized thumbnail sidebar + outline tree, back/forward history
 - In-document search with highlight overlays; text selection + copy
+- PDF annotations: highlight, underline, strikeout, sticky notes, squares and free text, with undo/redo
+- PDF page editing in the thumbnail sidebar: select pages to rotate, move, delete, insert blank pages, import pages from another PDF, or extract pages to a new file
 - OCR for scanned pages through the OS OCR engine (Windows.Media.Ocr): recognize the current page's text into the right panel and copy from there
 - Tabs, Ctrl+K command palette, dark/light/follow-system theme
 - File associations, drag-drop, recents, single instance, printing
