@@ -427,8 +427,14 @@ func TestStatusBarTruthfulStatesAndEmptyTheme(t *testing.T) {
 	tab.Dirty = false
 	tab.Permissions.Annotate = false
 	tt.Frame()
+	if tt.HasText("Read-only") {
+		t.Fatalf("page-editable doc showed Read-only when only Annotate was denied; texts %q", tt.Texts())
+	}
+	tab.Permissions.Edit = false
+	tab.Permissions.Assemble = false
+	tt.Frame()
 	if !tt.HasText("Read-only") {
-		t.Fatalf("denied-annotate doc missing Read-only indicator; texts %q", tt.Texts())
+		t.Fatalf("read-only doc missing Read-only indicator; texts %q", tt.Texts())
 	}
 
 	tab.RotateBy()

@@ -152,12 +152,16 @@ func toolbar(c *ui.Context, s *AppState) ui.Element {
 			ui.Spacer(c)
 
 			// Group 4: annotation toggle and save (permission-gated).
-			if t.CanAnnotate() {
-				annot := ui.Button(c, "").Label("Annotate").
-					Tooltip("Annotation tools")
-				toolbarToggleStyle(annot, th, s.ShowAnnotBar || t.Annot.Tool != AnnotToolNone)
-				annot.Children(func() { ui.Icon(c, chromeIcons.highlighter).FontSize(16) })
-				annot.OnClick(func() { s.ToggleAnnotBar(t) })
+			// Annotate requires PermAnnotate; Save shows whenever either
+			// annotations or page organization is allowed.
+			if t.CanEditDocument() {
+				if t.CanAnnotate() {
+					annot := ui.Button(c, "").Label("Annotate").
+						Tooltip("Annotation tools")
+					toolbarToggleStyle(annot, th, s.ShowAnnotBar || t.Annot.Tool != AnnotToolNone)
+					annot.Children(func() { ui.Icon(c, chromeIcons.highlighter).FontSize(16) })
+					annot.OnClick(func() { s.ToggleAnnotBar(t) })
+				}
 
 				save := ui.Button(c, "").Label("Save").
 					Tooltip("Save (" + shortcutLabel(ui.Cmd, "S") + ")").

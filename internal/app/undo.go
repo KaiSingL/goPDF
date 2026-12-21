@@ -64,11 +64,11 @@ type undoEntry struct {
 // palette's re-checks): a stack exists to drain and no mutation of this
 // tab is mid-flight.
 func (t *Tab) CanUndo() bool {
-	return t != nil && len(t.Annot.Undo) > 0 && !t.Annot.mutating
+	return t != nil && len(t.Annot.Undo) > 0 && !t.Annot.mutating && !t.PageEdit.Busy
 }
 
 func (t *Tab) CanRedo() bool {
-	return t != nil && len(t.Annot.Redo) > 0 && !t.Annot.mutating
+	return t != nil && len(t.Annot.Redo) > 0 && !t.Annot.mutating && !t.PageEdit.Busy
 }
 
 // Undo applies the inverse of the most recent entry. No-op without a
@@ -95,7 +95,7 @@ func (s *AppState) Redo(t *Tab) {
 
 // undoReady is the shared guard of Undo and Redo.
 func (s *AppState) undoReady(t *Tab) bool {
-	return t != nil && t.Doc != nil && t.CanAnnotate() && !t.Annot.mutating
+	return t != nil && t.Doc != nil && t.CanAnnotate() && !t.Annot.mutating && !t.PageEdit.Busy
 }
 
 // applyEntry runs one entry's inverse (undoing) or forward (redoing)

@@ -147,17 +147,19 @@ func (s *AppState) View(c *ui.Context) {
 			})
 		})
 
-		ui.Divider(c)               // ─ over the status bar
-		statusBar(c, s)             // C: fit mode, zoom, theme switch
-		paletteOverlay(c, s)        // D: Ctrl+K palette, drawn above everything
-		propertiesOverlay(c, s)     // D: Document Properties dialog (File menu)
-		updateOverlay(c, s)         // D: the update dialog (Help menu, palette)
-		aboutOverlay(c, s)          // D: the About dialog (Help menu)
-		printAlert(c, s)            // D: a failed print names its cause
-		annotContextOverlay(c, s)   // D: annotation context panel (annotate.go)
-		noteEditorOverlay(c, s)     // D: sticky-note inline editor (annotate.go)
-		freeTextEditorOverlay(c, s) // D: free-text inline editor (annotate.go)
-		passwordOverlay(c, s)       // D: encrypted-document password prompt, topmost
+		ui.Divider(c)                   // ─ over the status bar
+		statusBar(c, s)                 // C: fit mode, zoom, theme switch
+		paletteOverlay(c, s)            // D: Ctrl+K palette, drawn above everything
+		propertiesOverlay(c, s)         // D: Document Properties dialog (File menu)
+		updateOverlay(c, s)             // D: the update dialog (Help menu, palette)
+		aboutOverlay(c, s)              // D: the About dialog (Help menu)
+		printAlert(c, s)                // D: a failed print names its cause
+		annotContextOverlay(c, s)       // D: annotation context panel (annotate.go)
+		noteEditorOverlay(c, s)         // D: sticky-note inline editor (annotate.go)
+		freeTextEditorOverlay(c, s)     // D: free-text inline editor (annotate.go)
+		importPagesOverlay(c, s)        // D: import pages modal (pageedit.go)
+		deletePagesConfirmOverlay(c, s) // D: destructive delete confirmation (pageedit.go)
+		passwordOverlay(c, s)           // D: encrypted-document password prompt, topmost
 	})
 }
 

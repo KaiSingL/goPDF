@@ -133,6 +133,12 @@ func thumbsPanel(c *ui.Context, s *AppState, t *Tab) {
 		lst = &ui.ListState{}
 		thumbLists[t.ID] = lst
 	}
+	thumbMu.Lock()
+	genChanged := thumbGens[t.ID] != t.ReloadGen
+	thumbMu.Unlock()
+	if genChanged {
+		clearTabThumbBitmaps(t.ID)
+	}
 	// Follow the viewer's current page: scroll there once per change.
 	if thumbLastPage[t.ID] != t.CurPage {
 		thumbLastPage[t.ID] = t.CurPage
@@ -315,6 +321,31 @@ func thumbDrop(k thumbKey) {
 	delete(thumbBitmaps, k)
 	if i := slices.Index(thumbOrder, k); i >= 0 {
 		thumbOrder = slices.Delete(thumbOrder, i, i+1)
+	}
+}
+
+// clearTabThumbBitmaps drops every cached thumbnail bitmap for tabID,
+// keeping thumbBytes exact. Called after ReloadGen bumps or structural
+// page edits where page indices or aspect ratios changed. UI thread only.
+func clearTabThumbBitmaps(tabID string) {
+	for k := range thumbBitmaps {
+		if k.tabID == tabID {
+			thumbDrop(k)
+		}
+	}
+}
+
+// clearTabThumbState resets cached thumbnail bitmaps, last-scrolled page,
+// and expanded outline branches for tabID after a structural page edit.
+// UI thread only.
+func clearTabThumbState(tabID string) {
+	clearTabThumbBitmaps(tabID)
+	delete(thumbLastPage, tabID)
+	prefix := tabID + "|"
+	for k := range outlineOpen {
+		if strings.HasPrefix(k, prefix) {
+			delete(outlineOpen, k)
+		}
 	}
 }
 

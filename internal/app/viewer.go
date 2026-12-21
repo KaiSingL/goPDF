@@ -1127,3 +1127,13 @@ func spanDipRect(t *Tab, page int, sp pdf.TextSpan, k float64) [4]float32 {
 	}
 	return [4]float32{float32(x), float32(y), float32(max(w, 0)), float32(max(h, 0))}
 }
+
+// resetViewerPage forces the viewer to re-align its scroll offset to the
+// tab's current page on the next build, even when CurPage's index stayed
+// numerically equal (for example after rotating or deleting page 0).
+// UI thread only.
+func resetViewerPage(tabID string) {
+	if st := viewerStates[tabID]; st != nil {
+		st.seenPage = -1
+	}
+}
