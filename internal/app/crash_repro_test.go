@@ -79,11 +79,16 @@ func TestCrashThumbnailClickSwitch(t *testing.T) {
 		t.Fatalf("thumbnails did not render (cache=%d)", s.Active().Cache.Len())
 	}
 
-	if err := tt.Click("Page 5"); err != nil {
-		t.Fatalf("click Page 5: %v", err)
+	// Row 5 sits at the viewport edge once the page-organization strip
+	// shares the sidebar: it measured visible on macOS but clipped at the
+	// Windows runner's 800-DIP layout, so click a row that is always in
+	// view. The crash path (click a thumbnail while renders are live) is
+	// the same.
+	if err := tt.Click("Page 3"); err != nil {
+		t.Fatalf("click Page 3: %v", err)
 	}
-	if s.Active().CurPage != 4 {
-		t.Fatalf("CurPage = %d, want 4", s.Active().CurPage)
+	if s.Active().CurPage != 2 {
+		t.Fatalf("CurPage = %d, want 2", s.Active().CurPage)
 	}
 	crashPump(t, tt, 2*time.Second, func() bool { return false })
 }
